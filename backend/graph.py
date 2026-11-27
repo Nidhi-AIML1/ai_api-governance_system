@@ -7,6 +7,7 @@ Endpoints:
     GET /graph/impact/{service_id}      – blast-radius if a service fails
 """
 
+from datetime import datetime, timezone
 from typing import Any
 
 import networkx as nx
@@ -14,9 +15,18 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from database import get_db
+from governance import DocumentedDependency
 from models import ApiLog, Service
 
 router = APIRouter(prefix="/graph", tags=["graph"])
+
+
+def _utc_isoformat(value: datetime) -> str:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    else:
+        value = value.astimezone(timezone.utc)
+    return value.isoformat()
 
 
 # ---------------------------------------------------------------------------
@@ -40,28 +50,45 @@ def _build_graph(db: Session) -> tuple[nx.DiGraph, dict[int, str]]:
     for svc in services:
         G.add_node(svc.id, name=svc.name, service_id=svc.id)
 
-    # Aggregate edges from logs (NULL caller rows skip ho jaate hain)
+    # Only explicitly attributed, trace-backed runtime or ingested events support
+    # an observed dependency. Simulated and legacy caller data is not evidence.
     rows = (
         db.query(
             ApiLog.caller_service_id,
             ApiLog.service_id,
             ApiLog.status_code,
             ApiLog.response_time_ms,
+            ApiLog.timestamp,
+            ApiLog.trace_id,
         )
         .filter(ApiLog.caller_service_id.isnot(None))
+        .filter(ApiLog.source.in_(("ingested", "runtime")))
         .all()
     )
 
-    # Accumulate per (caller, callee)
+    candidate_counts: dict[tuple[int, int], int] = {}
     edge_data: dict[tuple[int, int], dict] = {}
-    for caller_id, callee_id, status, rt in rows:
+    for caller_id, callee_id, status, rt, timestamp, trace_id in rows:
         key = (caller_id, callee_id)
+        candidate_counts[key] = candidate_counts.get(key, 0) + 1
+        if not trace_id or not trace_id.strip():
+            continue
         if key not in edge_data:
-            edge_data[key] = {"call_count": 0, "total_rt": 0.0, "errors": 0}
+            edge_data[key] = {
+                "call_count": 0,
+                "total_rt": 0.0,
+                "errors": 0,
+                "last_observed_at": None,
+            }
         edge_data[key]["call_count"] += 1
         edge_data[key]["total_rt"] += rt
-        if status >= 500:
+        if 500 <= status <= 597:
             edge_data[key]["errors"] += 1
+        if timestamp and (
+            edge_data[key]["last_observed_at"] is None
+            or timestamp > edge_data[key]["last_observed_at"]
+        ):
+            edge_data[key]["last_observed_at"] = timestamp
 
     for (caller_id, callee_id), agg in edge_data.items():
         count = agg["call_count"]
@@ -71,6 +98,8 @@ def _build_graph(db: Session) -> tuple[nx.DiGraph, dict[int, str]]:
             call_count=count,
             avg_response_time_ms=round(agg["total_rt"] / count, 2),
             error_rate=round(agg["errors"] / count, 4),
+            confidence=round(count / candidate_counts[(caller_id, callee_id)], 4),
+            last_observed_at=agg["last_observed_at"],
         )
 
     return G, id_name
@@ -82,10 +111,13 @@ def _build_graph(db: Session) -> tuple[nx.DiGraph, dict[int, str]]:
 @router.get("")
 def get_graph(db: Session = Depends(get_db)) -> dict[str, Any]:
     """
-    Full dependency graph – nodes and edges.
-    Frontend future mein is data se graph draw karega.
+    Trace-backed observed dependencies plus a separate documented-edge list.
     """
     G, id_name = _build_graph(db)
+    documented_pairs = {
+        (row.caller_service_id, row.callee_service_id)
+        for row in db.query(DocumentedDependency).all()
+    }
 
     nodes = [
         {"id": nid, "name": id_name.get(nid, str(nid))}
@@ -102,9 +134,27 @@ def get_graph(db: Session = Depends(get_db)) -> dict[str, Any]:
             "call_count":           data["call_count"],
             "avg_response_time_ms": data["avg_response_time_ms"],
             "error_rate":           data["error_rate"],
+            "confidence":           data["confidence"],
+            "last_observed_at":     _utc_isoformat(data["last_observed_at"])
+                                    if data["last_observed_at"] else None,
+            "documented":           (src, tgt) in documented_pairs,
         })
 
-    return {"nodes": nodes, "edges": edges}
+    documented_edges = [
+        {
+            "source": src,
+            "source_name": id_name.get(src, str(src)),
+            "target": tgt,
+            "target_name": id_name.get(tgt, str(tgt)),
+        }
+        for src, tgt in sorted(documented_pairs)
+    ]
+
+    return {
+        "nodes": nodes,
+        "edges": edges,
+        "documented_edges": documented_edges,
+    }
 
 
 # ---------------------------------------------------------------------------

@@ -1,13 +1,48 @@
 """Phase 2 ka quick test. Chalane ke liye (backend/ folder se):  python tests/test_phase2.py"""
 import os
 import sys
+from datetime import datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from database_fixture import configure_test_database
+configure_test_database()
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from fastapi.testclient import TestClient
+from database import SessionLocal
 from main import app
+from models import ApiLog, Service
 
 client = TestClient(app)
+
+
+def seed_analytics_fixture():
+    db = SessionLocal()
+    try:
+        services = [
+            Service(name=f"phase2-analytics-{index}", owner="test-team")
+            for index in range(6)
+        ]
+        db.add_all(services)
+        db.flush()
+        start = datetime.now(timezone.utc)
+        logs = []
+        for index in range(1000):
+            service = services[index % len(services)]
+            logs.append(ApiLog(
+                service_id=service.id,
+                endpoint=f"/fixture/{index % 4}",
+                method="GET",
+                status_code=503 if index % 10 == 0 else 200,
+                response_time_ms=60 + index % 31,
+                timestamp=start - timedelta(minutes=5 * index),
+                source="runtime",
+            ))
+        db.add_all(logs)
+        db.commit()
+    finally:
+        db.close()
 
 
 # ---------------------------------------------------------------------------
@@ -148,6 +183,7 @@ def test_timeseries_404():
 # Runner
 # ---------------------------------------------------------------------------
 def run():
+    seed_analytics_fixture()
     tests = [
         ("Summary endpoint",       test_summary),
         ("Service stats endpoint",  test_service_stats),

@@ -11,9 +11,9 @@ Endpoints:
 
 import math
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -58,10 +58,19 @@ def _since(hours: int) -> datetime:
 # GET /analytics/summary
 # ---------------------------------------------------------------------------
 @router.get("/summary")
-def get_summary(db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Total services, total requests, overall error rate, avg response time."""
-    total_services  = db.query(Service).count()
-    total_requests  = db.query(ApiLog).count()
+def get_summary(
+    hours: Optional[int] = Query(None, ge=1, le=87600),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Total monitored services and request metrics for all data or the last N hours."""
+    total_services = db.query(Service).filter(~Service.name.like("test-service-%")).count()
+    logs_query = db.query(ApiLog.status_code, ApiLog.response_time_ms).filter(
+        ApiLog.source.in_(["runtime", "ingested"])
+    )
+    if hours is not None:
+        logs_query = logs_query.filter(ApiLog.timestamp >= _since(hours))
+    all_logs = logs_query.all()
+    total_requests = len(all_logs)
 
     if total_requests == 0:
         return {
@@ -69,10 +78,10 @@ def get_summary(db: Session = Depends(get_db)) -> dict[str, Any]:
             "total_requests":       0,
             "overall_error_rate":   0.0,
             "overall_avg_response_time_ms": 0.0,
+            "hours": hours,
         }
 
-    all_logs = db.query(ApiLog.status_code, ApiLog.response_time_ms).all()
-    errors   = sum(1 for sc, _ in all_logs if sc >= 500)
+    errors   = sum(1 for sc, _ in all_logs if 500 <= sc <= 597)
     avg_rt   = _safe_avg([rt for _, rt in all_logs])
 
     return {
@@ -80,6 +89,7 @@ def get_summary(db: Session = Depends(get_db)) -> dict[str, Any]:
         "total_requests":                total_requests,
         "overall_error_rate":            round(errors / total_requests, 4),
         "overall_avg_response_time_ms":  round(avg_rt, 2),
+        "hours":                          hours,
     }
 
 
@@ -92,7 +102,11 @@ def get_data_range(db: Session = Depends(get_db)) -> dict[str, Any]:
     Database ke logs kis time period ke hain (pehla aur aakhri log).
     hours_span = abhi se pehle log tak kitne ghante. Dashboard ka "All data" option ise use karta hai.
     """
-    first, last = db.query(func.min(ApiLog.timestamp), func.max(ApiLog.timestamp)).one()
+    first, last = (
+        db.query(func.min(ApiLog.timestamp), func.max(ApiLog.timestamp))
+        .filter(ApiLog.source.in_(["runtime", "ingested"]))
+        .one()
+    )
     if first is None:
         return {"first_log": None, "last_log": None, "hours_span": None}
 
@@ -120,7 +134,11 @@ def get_service_stats(
     since = _since(hours)
     logs = (
         db.query(ApiLog.status_code, ApiLog.response_time_ms)
-        .filter(ApiLog.service_id == service_id, ApiLog.timestamp >= since)
+        .filter(
+            ApiLog.service_id == service_id,
+            ApiLog.timestamp >= since,
+            ApiLog.source.in_(["runtime", "ingested"]),
+        )
         .all()
     )
 
@@ -128,7 +146,7 @@ def get_service_stats(
         return _empty_stats(service_id, hours)
 
     rt_values = sorted(rt for _, rt in logs)
-    errors     = sum(1 for sc, _ in logs if sc >= 500)
+    errors     = sum(1 for sc, _ in logs if 500 <= sc <= 597)
     total      = len(logs)
 
     return {
@@ -169,7 +187,11 @@ def get_health(hours: int = 24, db: Session = Depends(get_db)) -> list[dict[str,
     for svc in services:
         logs = (
             db.query(ApiLog.status_code, ApiLog.response_time_ms)
-            .filter(ApiLog.service_id == svc.id, ApiLog.timestamp >= since)
+            .filter(
+                ApiLog.service_id == svc.id,
+                ApiLog.timestamp >= since,
+                ApiLog.source.in_(["runtime", "ingested"]),
+            )
             .all()
         )
         total = len(logs)
@@ -186,7 +208,7 @@ def get_health(hours: int = 24, db: Session = Depends(get_db)) -> list[dict[str,
             continue
 
         rt_sorted = sorted(rt for _, rt in logs)
-        errors    = sum(1 for sc, _ in logs if sc >= 500)
+        errors    = sum(1 for sc, _ in logs if 500 <= sc <= 597)
         error_rate = errors / total
         p95        = _percentile(rt_sorted, 95)
 
@@ -242,7 +264,11 @@ def get_endpoint_stats(
     since = _since(hours)
     logs  = (
         db.query(ApiLog.endpoint, ApiLog.method, ApiLog.status_code, ApiLog.response_time_ms)
-        .filter(ApiLog.service_id == service_id, ApiLog.timestamp >= since)
+        .filter(
+            ApiLog.service_id == service_id,
+            ApiLog.timestamp >= since,
+            ApiLog.source.in_(["runtime", "ingested"]),
+        )
         .all()
     )
 
@@ -255,7 +281,7 @@ def get_endpoint_stats(
     stats = []
     for (ep, method), records in grouped.items():
         rt_sorted  = sorted(rt for _, rt in records)
-        errors     = sum(1 for sc, _ in records if sc >= 500)
+        errors     = sum(1 for sc, _ in records if 500 <= sc <= 597)
         total      = len(records)
         stats.append({
             "endpoint":             ep,
@@ -291,7 +317,11 @@ def get_timeseries(
     since = _since(hours)
     logs  = (
         db.query(ApiLog.status_code, ApiLog.response_time_ms, ApiLog.timestamp)
-        .filter(ApiLog.service_id == service_id, ApiLog.timestamp >= since)
+        .filter(
+            ApiLog.service_id == service_id,
+            ApiLog.timestamp >= since,
+            ApiLog.source.in_(["runtime", "ingested"]),
+        )
         .all()
     )
 
@@ -317,7 +347,7 @@ def get_timeseries(
         bucket_start = since + i * interval
         records      = buckets[i]
         total        = len(records)
-        errors       = sum(1 for sc, _ in records if sc >= 500)
+        errors       = sum(1 for sc, _ in records if 500 <= sc <= 597)
         avg_rt       = _safe_avg([rt for _, rt in records])
         result.append({
             "bucket_start":         bucket_start.isoformat(),

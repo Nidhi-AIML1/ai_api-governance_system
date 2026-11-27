@@ -7,6 +7,9 @@ from collections import Counter
 from datetime import datetime, timedelta
 
 os.environ["GOVERNANCE_AUTOSCAN"] = "0"  # test ke dauran timer wala scan band
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from database_fixture import configure_test_database
+configure_test_database()
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import governance as gov

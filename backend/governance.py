@@ -120,7 +120,7 @@ def _percentile(sorted_values: List[float], pct: float) -> float:
 
 
 def _naive(ts: datetime) -> datetime:
-    return ts.replace(tzinfo=None) if ts.tzinfo else ts
+    return ts.astimezone(timezone.utc).replace(tzinfo=None) if ts.tzinfo else ts
 
 
 def _floor5(ts: datetime) -> datetime:
@@ -165,7 +165,7 @@ def endpoint_stats(rows) -> Dict[Key, Dict[str, Any]]:
     for sid, _caller, ep, method, status, rt, _ts in rows:
         a = acc[(sid, ep, method)]
         a["times"].append(float(rt))
-        if status >= 500:
+        if 500 <= status <= 597:
             a["errors"] += 1
         if status == 404:
             a["not_found"] += 1
@@ -359,11 +359,12 @@ def check_security(names, rows, documented: Set[Tuple[int, int]], endpoints_by_e
 def _collect(db: Session):
     names = {s.id: s.name for s in db.query(Service).all() if not s.name.startswith(HIDDEN_PREFIX)}
     rows = [
-        r for r in db.query(
+        (*row[:6], _naive(row[6]))
+        for row in db.query(
             ApiLog.service_id, ApiLog.caller_service_id, ApiLog.endpoint, ApiLog.method,
             ApiLog.status_code, ApiLog.response_time_ms, ApiLog.timestamp,
-        ).all()
-        if r[0] in names
+        ).filter(ApiLog.source.in_(["runtime", "ingested"])).all()
+        if row[0] in names
     ]
     catalog_keys = {(c.service_id, c.endpoint, c.method) for c in db.query(ApiCatalogEntry).all()}
     documented = {(d.caller_service_id, d.callee_service_id) for d in db.query(DocumentedDependency).all()}
@@ -547,7 +548,9 @@ def seed_demo(db: Session) -> Dict[str, Any]:
 
     def add(sid, caller, ep, method, status, rt, ts):
         new_logs.append(ApiLog(service_id=sid, caller_service_id=caller, endpoint=ep, method=method,
-                               status_code=status, response_time_ms=round(rt, 1), timestamp=ts))
+                               status_code=status, response_time_ms=round(rt, 1), timestamp=ts,
+                               source="simulated",
+                               request_metadata=json.dumps({"source": "governance_demo", "kind": "simulated"})))
 
     if "login-service" in ids:  # security: auth failures ka burst
         sid = ids["login-service"]

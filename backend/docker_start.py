@@ -24,8 +24,11 @@ if not os.path.exists(db_path):
     else:
         print("[start] No seed database found. Starting with an empty database.")
 
-# database.py "sqlite:///./governance.db" use karta hai, isliye working folder /data bana dete hain
 os.chdir(DATA_DIR)
+os.environ.setdefault(
+    "DATABASE_URL",
+    "sqlite:///" + os.path.abspath(db_path).replace("\\", "/"),
+)
 sys.path.insert(0, APP_DIR)
 
 import main  # noqa: E402  (ye tables bana deta hai)

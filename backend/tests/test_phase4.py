@@ -8,14 +8,21 @@ import os
 import sys
 from datetime import datetime, timedelta, timezone
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from database_fixture import configure_test_database
+TEST_DATABASE_PATH = configure_test_database()
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 import pandas as pd
+import ml as ml_module
 from fastapi.testclient import TestClient
 from sklearn.ensemble import IsolationForest
 
 from main import app
+from database import SessionLocal
+from models import ApiLog, Service
 from ml import (
     FEATURE_COLUMNS,
     ServiceAwareScaler,
@@ -23,6 +30,49 @@ from ml import (
 )
 
 client = TestClient(app)
+ml_module.MODELS_DIR = os.path.join(str(TEST_DATABASE_PATH.parent), "models_store")
+ml_module.MODEL_PATH = os.path.join(ml_module.MODELS_DIR, "isolation_forest.pkl")
+ml_module.SCALER_PATH = os.path.join(ml_module.MODELS_DIR, "scaler.pkl")
+ml_module.INFO_PATH = os.path.join(ml_module.MODELS_DIR, "model_info.json")
+
+
+def seed_ml_fixture():
+    db = SessionLocal()
+    try:
+        service = Service(name="phase4-ml-fixture")
+        db.add(service)
+        db.flush()
+        start = datetime.now(timezone.utc) - timedelta(minutes=5 * 1100)
+        logs = []
+        for index in range(1100):
+            timestamp = start + timedelta(minutes=5 * index, seconds=30)
+            response_time = 80 + (index % 17) * 3
+            status_code = 200
+            if index == 550:
+                response_time = 1800
+                status_code = 503
+            logs.append(ApiLog(
+                service_id=service.id,
+                endpoint="/ml-fixture",
+                method="GET",
+                status_code=status_code,
+                response_time_ms=response_time,
+                timestamp=timestamp,
+                source="runtime",
+            ))
+            logs.append(ApiLog(
+                service_id=service.id,
+                endpoint="/ml-fixture",
+                method="GET",
+                status_code=status_code,
+                response_time_ms=response_time + 2,
+                timestamp=timestamp + timedelta(seconds=30),
+                source="runtime",
+            ))
+        db.add_all(logs)
+        db.commit()
+    finally:
+        db.close()
 
 
 # ---------------------------------------------------------------------------
@@ -198,6 +248,7 @@ def test_ml_anomalies_endpoint():
 # Test Runner
 # ---------------------------------------------------------------------------
 def run():
+    seed_ml_fixture()
     tests = [
         ("Feature building on synthetic dataset", test_feature_building_synthetic),
         ("Clearly abnormal window flagged",      test_abnormal_window_flagged),

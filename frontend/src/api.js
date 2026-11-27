@@ -1,7 +1,17 @@
 // Backend se baat karne ke helpers. Browser "/api/..." likhta hai, Vite use backend ko bhej deta hai.
 
-export async function api(path, options) {
-  const res = await fetch("/api" + path, options);
+export async function api(path, options = {}) {
+  const headers = {
+    "Cache-Control": "no-cache, no-store, must-revalidate",
+    Pragma: "no-cache",
+    Expires: "0",
+    ...options.headers,
+  };
+  const res = await fetch("/api" + path, {
+    cache: "no-store",
+    ...options,
+    headers,
+  });
   if (!res.ok) {
     let detail = "";
     try {

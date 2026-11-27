@@ -11,6 +11,10 @@ import os
 import random
 import sys
 from datetime import datetime, timedelta, timezone
+from typing import Optional
+import uuid
+
+from sqlalchemy.orm import Session
 
 # backend/ folder ka path correctly set karo
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -22,7 +26,6 @@ from models import ApiLog, Base, Service
 # Fixed seed – har baar same data milega
 # ---------------------------------------------------------------------------
 RANDOM_SEED = 42
-random.seed(RANDOM_SEED)
 
 # ---------------------------------------------------------------------------
 # Service definitions
@@ -180,7 +183,8 @@ def in_window(ts: datetime, window: tuple) -> bool:
 # Helper: generate a single log row dict
 # ---------------------------------------------------------------------------
 def make_log(service_name: str, service_id: int, caller_id, ts: datetime) -> dict:
-    endpoint, method = random.choice(ENDPOINTS[service_name])
+    rng = random
+    endpoint, method = rng.choice(ENDPOINTS[service_name])
     base_ms, std_ms = BASELINES[service_name]
 
     # --- Inject anomalies ---
@@ -216,6 +220,98 @@ def make_log(service_name: str, service_id: int, caller_id, ts: datetime) -> dic
         "status_code":     status_code,
         "response_time_ms": round(response_time_ms, 2),
         "timestamp":       ts,
+        "source":          "simulated",
+        "request_metadata": json.dumps({"source": "traffic_generator", "kind": "simulated"}),
+    }
+
+
+def generate_demo_traffic(
+    db: Session,
+    count: int = 20,
+    service_name: Optional[str] = None,
+) -> dict:
+    """Persist synthetic requests across registered services without executing them."""
+    services = db.query(Service).order_by(Service.id).all()
+    if service_name:
+        selected = [service for service in services if service.name == service_name]
+        if not selected:
+            raise ValueError(f"Service '{service_name}' does not exist")
+    else:
+        selected = services
+        if not selected:
+            raise ValueError("Create at least one monitored service before generating demo traffic")
+
+    rng = random.Random()
+    service_endpoints = {}
+    service_baselines = {}
+    for service in selected:
+        observed_endpoints = (
+            db.query(ApiLog.endpoint, ApiLog.method)
+            .filter(ApiLog.service_id == service.id)
+            .distinct()
+            .all()
+        )
+        service_endpoints[service.id] = observed_endpoints or [("/demo/check", "GET")]
+        observed_times = [
+            row[0] for row in db.query(ApiLog.response_time_ms)
+            .filter(ApiLog.service_id == service.id)
+            .order_by(ApiLog.timestamp.desc())
+            .limit(100)
+            .all()
+        ]
+        service_baselines[service.id] = (
+            sum(observed_times) / len(observed_times) if observed_times else 100.0
+        )
+
+    logs = []
+    successes = failures = 0
+    for index in range(count):
+        service = rng.choice(selected)
+        endpoint, method = rng.choice(service_endpoints[service.id])
+        failed = index % 4 == 0
+        if failed:
+            status_code = 503
+            response_time_ms = max(
+                service_baselines[service.id] * 5,
+                rng.gauss(max(service_baselines[service.id] * 5, 700), 20),
+            )
+            failures += 1
+        else:
+            status_code = 200
+            response_time_ms = max(1, rng.gauss(service_baselines[service.id], 20))
+            successes += 1
+        timestamp = datetime.now(timezone.utc)
+        logs.append(ApiLog(
+            service_id=service.id,
+            endpoint=endpoint,
+            method=method,
+            status_code=status_code,
+            response_time_ms=round(response_time_ms, 2),
+            timestamp=timestamp,
+            trace_id=uuid.uuid4().hex,
+            source="simulated",
+            request_metadata=json.dumps({
+                "source": "traffic_generator",
+                "kind": "simulated",
+                "demo": True,
+            }),
+        ))
+
+    db.add_all(logs)
+    db.commit()
+    service_counts = {}
+    for log in logs:
+        service_name_for_log = next(s.name for s in selected if s.id == log.service_id)
+        service_counts[service_name_for_log] = service_counts.get(service_name_for_log, 0) + 1
+    service_label = selected[0].name if len(selected) == 1 else "multiple"
+    return {
+        "service": service_label,
+        "services": service_counts,
+        "requests_generated": len(logs),
+        "successful_requests": successes,
+        "failed_requests": failures,
+        "endpoint": "observed endpoint or GET /demo/check (simulated; not executed)",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
 
@@ -228,11 +324,12 @@ def seed_demo_data(reset: bool = False):
     db = SessionLocal()
 
     try:
+        random.seed(RANDOM_SEED)
         existing_services = db.query(Service).count()
         existing_logs = db.query(ApiLog).count()
-        should_reset = reset or existing_services < len(SERVICES) or existing_logs < 5000
+        should_seed = reset or (existing_services == 0 and existing_logs == 0)
 
-        if should_reset:
+        if reset:
             db.query(ApiLog).delete()
             db.query(Service).delete()
             db.commit()
@@ -249,7 +346,7 @@ def seed_demo_data(reset: bool = False):
                 service_ids[svc["name"]] = obj.id
         db.commit()
 
-        if should_reset:
+        if should_seed:
             weighted_services = []
             for svc_name, weight in RPS_WEIGHT.items():
                 callees = CALL_GRAPH.get(svc_name, [])
@@ -311,8 +408,33 @@ def seed_demo_data(reset: bool = False):
 def main():
     parser = argparse.ArgumentParser(description="Generate fake API traffic logs")
     parser.add_argument("--reset", action="store_true", help="Pehle purane logs delete karo")
+    parser.add_argument(
+        "--seed-sample",
+        action="store_true",
+        help="Create the legacy fixed demonstration dataset when needed",
+    )
     args = parser.parse_args()
-    seed_demo_data(reset=args.reset)
+    if args.reset:
+        seed_demo_data(reset=True)
+        return
+    if args.seed_sample:
+        seed_demo_data()
+        return
+
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        before_count = db.query(ApiLog).count()
+        generated = generate_demo_traffic(db, count=20)
+        after_count = db.query(ApiLog).count()
+        print(
+            f"[traffic] Database records before: {before_count}; after: {after_count}. "
+            f"Generated {generated['requests_generated']} simulated requests across "
+            f"{len(generated['services'])} registered service(s) "
+            f"({generated['successful_requests']} successful, {generated['failed_requests']} failed)."
+        )
+    finally:
+        db.close()
 
 
 if __name__ == "__main__":

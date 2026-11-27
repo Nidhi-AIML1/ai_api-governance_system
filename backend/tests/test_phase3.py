@@ -1,14 +1,104 @@
 """Phase 3 ka quick test. Chalane ke liye (backend/ folder se):  python tests/test_phase3.py"""
 import os
 import sys
+from datetime import datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from database_fixture import configure_test_database
+configure_test_database()
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import networkx as nx
 from fastapi.testclient import TestClient
 from main import app
+from database import SessionLocal
+from governance import DocumentedDependency
+from models import ApiLog, Service
 
 client = TestClient(app)
+TRACE_TIMESTAMP = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
+def seed_graph_fixture():
+    db = SessionLocal()
+    try:
+        names = [
+            "login-service", "user-service", "order-service",
+            "payment-service", "inventory-service", "notification-service",
+        ]
+        services = [Service(name=name, owner="test-team") for name in names]
+        db.add_all(services)
+        db.flush()
+        service_ids = {service.name: service.id for service in services}
+        edges = [
+            ("login-service", "user-service"),
+            ("order-service", "user-service"),
+            ("order-service", "payment-service"),
+            ("order-service", "inventory-service"),
+            ("order-service", "notification-service"),
+            ("payment-service", "notification-service"),
+        ]
+        db.add_all([
+            ApiLog(
+                service_id=service_ids[callee],
+                caller_service_id=service_ids[caller],
+                endpoint="/graph-fixture",
+                method="GET",
+                status_code=200,
+                response_time_ms=50,
+                timestamp=TRACE_TIMESTAMP,
+                trace_id=f"phase3-{caller}-{callee}",
+                source="ingested",
+            )
+            for caller, callee in edges
+        ])
+        db.add_all([
+            ApiLog(
+                service_id=service_ids["payment-service"],
+                caller_service_id=service_ids["order-service"],
+                endpoint="/graph-untraced",
+                method="GET",
+                status_code=200,
+                response_time_ms=60,
+                timestamp=TRACE_TIMESTAMP + timedelta(minutes=1),
+                source="ingested",
+            ),
+            ApiLog(
+                service_id=service_ids["inventory-service"],
+                caller_service_id=service_ids["login-service"],
+                endpoint="/graph-untraced",
+                method="GET",
+                status_code=200,
+                response_time_ms=60,
+                timestamp=TRACE_TIMESTAMP + timedelta(minutes=2),
+                source="ingested",
+            ),
+            ApiLog(
+                service_id=service_ids["inventory-service"],
+                caller_service_id=service_ids["payment-service"],
+                endpoint="/graph-simulated",
+                method="GET",
+                status_code=200,
+                response_time_ms=60,
+                timestamp=TRACE_TIMESTAMP + timedelta(minutes=3),
+                trace_id="simulated-trace",
+                source="simulated",
+            ),
+        ])
+        db.add_all([
+            DocumentedDependency(
+                caller_service_id=service_ids["order-service"],
+                callee_service_id=service_ids["payment-service"],
+            ),
+            DocumentedDependency(
+                caller_service_id=service_ids["login-service"],
+                callee_service_id=service_ids["inventory-service"],
+            ),
+        ])
+        db.commit()
+    finally:
+        db.close()
 
 
 # ---------------------------------------------------------------------------
@@ -43,7 +133,32 @@ def test_graph_returns_nodes_and_edges():
     assert "call_count"           in edge
     assert "avg_response_time_ms" in edge
     assert "error_rate"           in edge
+    assert "confidence"           in edge
+    assert "last_observed_at"     in edge
+    assert "documented"           in edge
     assert edge["call_count"] > 0
+
+    ids = {node["name"]: node["id"] for node in data["nodes"]}
+    edges_by_pair = {
+        (item["source"], item["target"]): item for item in data["edges"]
+    }
+    order_payment = edges_by_pair[(ids["order-service"], ids["payment-service"])]
+    assert order_payment["call_count"] == 1, order_payment
+    assert order_payment["confidence"] == 0.5, order_payment
+    assert order_payment["documented"] is True, order_payment
+    assert datetime.fromisoformat(order_payment["last_observed_at"]) == TRACE_TIMESTAMP
+    assert (ids["login-service"], ids["inventory-service"]) not in edges_by_pair
+    assert (ids["payment-service"], ids["inventory-service"]) not in edges_by_pair
+
+    documented_pairs = {
+        (item["source"], item["target"]) for item in data["documented_edges"]
+    }
+    assert (ids["order-service"], ids["payment-service"]) in documented_pairs
+    assert (ids["login-service"], ids["inventory-service"]) in documented_pairs
+    assert all(
+        "call_count" not in item and "confidence" not in item and "last_observed_at" not in item
+        for item in data["documented_edges"]
+    )
 
     print(f"  graph: {len(data['nodes'])} nodes, {len(data['edges'])} edges")
 
@@ -143,6 +258,7 @@ def test_cycle_detection_with_synthetic_graph():
 # Runner
 # ---------------------------------------------------------------------------
 def run():
+    seed_graph_fixture()
     tests = [
         ("Graph returns nodes and edges",        test_graph_returns_nodes_and_edges),
         ("Critical services ordering",           test_critical_services_ordering),

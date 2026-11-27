@@ -80,10 +80,19 @@ npm run dev
 
 ## First-time data
 
-1. `python traffic_generator.py --reset` (in `backend`) creates about 10,000 simulated logs with injected problems.
+1. Register one or more services with `POST /services`. Running `python traffic_generator.py` (in `backend`) adds 20 clearly labelled simulated requests across the registered services. To create the legacy fixed sample dataset explicitly, run `python traffic_generator.py --seed-sample`; `--reset` retains its existing reset-and-seed behavior. Generated events are stored in the existing `api_logs` table and are not executed against service endpoints.
 2. In http://127.0.0.1:8000/docs run `POST /ml/train`, then `POST /ml/detect`.
 3. Open the dashboard, go to API Governance and press "Set up demo data". This creates the API catalog, the documented
    architecture and a little extra simulated traffic with realistic problems. "Remove demo data" undoes it.
+
+To demonstrate updates without executing operations against an external service, run `python traffic_generator.py`
+from `backend`, or run `POST http://127.0.0.1:8000/demo/traffic?count=20` from the API docs (or PowerShell). These
+persist simulated successes and failures across registered services in the existing `api_logs` table. Generated rows
+are marked `source=simulated`; this is not production telemetry. Then press the dashboard's
+Refresh button: it reloads persisted analytics only. It does not run monitoring, ML training/detection,
+or governance scans; use the explicit ML, monitoring, and governance actions for those workflows.
+Dashboard, analytics, graph, ML,
+governance, AI, docs, and health-check requests are excluded from business traffic tracking.
 
 The governance scan then runs by itself every 15 minutes (`GOVERNANCE_SCAN_MINUTES` changes this,
 `GOVERNANCE_AUTOSCAN=0` switches it off).
@@ -93,11 +102,42 @@ The governance scan then runs by itself every 15 minutes (`GOVERNANCE_SCAN_MINUT
 Without a key the AI advice still works with rules. To use Claude, copy `backend/.env.example` to `backend/.env` and put
 your key in `ANTHROPIC_API_KEY=`. Never share the key or commit `.env`.
 
+## Ingest request events
+
+`POST /logs` requires a bearer token. Set `API_LOG_INGEST_TOKEN` in the backend environment before starting the
+server, and send `Authorization: Bearer <token>` with each request. In Docker, put the variable in `backend/.env`;
+for a local Windows terminal, set it before running `run_backend.bat`. Requests are limited to 16 KiB and 60 events
+per client IP per minute. The token must be configured or ingestion stays disabled. The API assigns
+`source=ingested`; clients cannot choose the source. Existing records without reliable provenance remain
+`source=legacy`.
+
+## Configure real endpoint monitoring
+
+Refresh only probes endpoints explicitly configured for registered services. Existing service records do not contain
+health-check URLs, so the dashboard shows a configuration message until endpoints are added. Configure
+`MONITORING_ADMIN_TOKEN` on the backend, then enter that token in the Monitoring page. The token is held in the
+browser session and is required to add or update endpoint configuration and to trigger a monitoring cycle.
+The same `MONITORING_ADMIN_TOKEN` protects ML training/detection and governance scan/seed/remove operations.
+
+The Monitoring page accepts an absolute HTTP(S) URL, a display name, a bounded timeout, and `GET` or `HEAD`.
+State-changing methods and request bodies are not supported. Redirects are not followed. Optional target bearer
+credentials are referenced by environment variable name (for example `MONITORING_TARGET_TOKEN_ORDERS`); the secret
+itself is never stored in the database, and the variable must be set on the backend before saving the configuration.
+Monitoring uses at most `MONITORING_MAX_WORKERS` concurrent checks (default 4, maximum 8).
+
+Each completed cycle persists one `api_logs` row per enabled endpoint with `source=monitoring`, its cycle and
+configured-endpoint identifiers, HTTP status, response time, and timestamp. HTTP timeouts are recorded as status 598
+and connection errors as 599; details and outcome category are kept in request metadata. Real monitoring counts and
+history are displayed separately from legacy, ingested, runtime, and simulated traffic. When zero endpoints are
+configured, Refresh records an empty cycle and does not fabricate results or send requests.
+
 ## Main endpoints
 
 | Area | Endpoints |
 |---|---|
 | Services and logs | `POST/GET /services`, `POST/GET /logs` |
+| Real monitoring | `POST /services/{id}/monitored-endpoints`, `PUT /monitoring/endpoints/{id}`, `POST /monitoring/run`, `GET /monitoring/latest`, `GET /monitoring/endpoints/{id}/history` |
+| Live dashboard and safe demo traffic | `POST /dashboard/refresh`, `POST /demo/traffic?count=20` |
 | Analytics | `GET /analytics/summary`, `/analytics/health`, `/analytics/data-range`, `/analytics/services/{id}/stats`, `/endpoints`, `/timeseries` |
 | Graph | `GET /graph`, `/graph/critical`, `/graph/cycles`, `/graph/impact/{id}` |
 | ML | `POST /ml/train`, `POST /ml/detect`, `GET /ml/anomalies`, `GET /ml/model-info` |

@@ -4,11 +4,17 @@ Contains:
   - 5-minute window feature aggregation per service
   - Service-aware feature scaling (StandardScaler)
   - Isolation Forest anomaly detection training and scoring
-  - Model serialization to models_store/
+  - Atomic model serialization to MODEL_STORAGE_DIR (env-configurable)
+  - Artifact versioning using ISO-timestamp-based version strings
 """
 
+import hashlib
 import json
 import os
+import shutil
+import tempfile
+import uuid
+import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -21,12 +27,19 @@ from sqlalchemy.orm import Session
 
 from models import ApiLog, Service
 
-# Paths
+# ---------------------------------------------------------------------------
+# Paths — MODEL_STORAGE_DIR is configurable via env var so that Docker
+# deployments can mount a named volume at /models without touching this file.
+# Local development falls back to backend/models_store/ .
+# ---------------------------------------------------------------------------
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODELS_DIR = os.path.join(BASE_DIR, "models_store")
+_DEFAULT_MODELS_DIR = os.path.join(BASE_DIR, "models_store")
+MODELS_DIR = os.environ.get("MODEL_STORAGE_DIR", _DEFAULT_MODELS_DIR)
 MODEL_PATH = os.path.join(MODELS_DIR, "isolation_forest.pkl")
 SCALER_PATH = os.path.join(MODELS_DIR, "scaler.pkl")
 INFO_PATH = os.path.join(MODELS_DIR, "model_info.json")
+
+ML_ARTIFACT_LOCK = threading.RLock()
 
 FEATURE_COLUMNS = [
     "request_count",
@@ -90,14 +103,14 @@ def build_features_from_df(df: pd.DataFrame, min_requests: int = 1) -> pd.DataFr
       - avg_response_ms
       - p95_response_ms
       - max_response_ms
-      - error_rate (status >= 500)
+      - error_rate (genuine upstream 5xx only: 500–597, excluding monitoring markers 598/599)
     Windows with fewer than `min_requests` requests are dropped.
     """
     if df.empty:
         return pd.DataFrame(columns=["service_id", "window_start", "window_end"] + FEATURE_COLUMNS)
 
     df = df.copy()
-    df["ts"] = pd.to_datetime(df["timestamp"])
+    df["ts"] = pd.to_datetime(df["timestamp"], utc=True).dt.tz_localize(None)
     # Floor to 5-minute boundaries
     df["window_start"] = df["ts"].dt.floor("5min")
 
@@ -112,7 +125,7 @@ def build_features_from_df(df: pd.DataFrame, min_requests: int = 1) -> pd.DataFr
         avg_response_ms=("response_time_ms", "mean"),
         p95_response_ms=("response_time_ms", _p95),
         max_response_ms=("response_time_ms", "max"),
-        error_count=("status_code", lambda s: int((s >= 500).sum())),
+        error_count=("status_code", lambda s: int(((s >= 500) & (s <= 597)).sum())),
     ).reset_index()
 
     features["error_rate"] = features["error_count"] / features["request_count"]
@@ -131,7 +144,12 @@ def build_features_from_df(df: pd.DataFrame, min_requests: int = 1) -> pd.DataFr
 
 
 def build_features_from_db(db: Session) -> pd.DataFrame:
-    """Load logs from db and compute 5-minute features."""
+    """Load logs from db and compute 5-minute features.
+
+    Only genuine production telemetry (source='runtime' or source='ingested')
+    is included. Simulated, legacy, and monitoring probe rows are excluded
+    because they are not evidence of actual customer traffic.
+    """
     logs = (
         db.query(
             ApiLog.service_id,
@@ -139,6 +157,7 @@ def build_features_from_db(db: Session) -> pd.DataFrame:
             ApiLog.status_code,
             ApiLog.timestamp,
         )
+        .filter(ApiLog.source.in_(["runtime", "ingested"]))
         .all()
     )
     df = pd.DataFrame(
@@ -149,52 +168,87 @@ def build_features_from_db(db: Session) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------
-# Training & Persistence
+# Training & Persistence with atomic writes and artifact versioning
 # ---------------------------------------------------------------------------
+def _generate_artifact_version() -> str:
+    """
+    Generate a unique artifact version using ISO timestamp + short hash.
+    Example: 2026-11-24T14:30:45Z-a3f2b8c9
+    """
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    short_hash = uuid.uuid4().hex[:8]
+    return f"{now_iso}-{short_hash}"
+
+
+def _count_eligible_records(db: Session) -> int:
+    """Count API logs eligible for ML training (runtime + ingested sources)."""
+    return db.query(ApiLog).filter(ApiLog.source.in_(["runtime", "ingested"])).count()
+
+
 def train_and_save_model(
     db: Session,
     contamination: float = DEFAULT_CONTAMINATION,
     random_state: int = 42,
 ) -> Dict[str, Any]:
     """
-    1. Builds features from all api_logs.
+    1. Builds features from all api_logs (runtime + ingested sources only).
     2. Fits ServiceAwareScaler.
     3. Trains IsolationForest.
-    4. Saves model, scaler, and metadata into models_store/.
+    4. Atomically saves model, scaler, and metadata with versioning.
+    
+    If training fails at any point, the last valid model artifacts remain untouched.
     """
-    os.makedirs(MODELS_DIR, exist_ok=True)
+    with ML_ARTIFACT_LOCK:
+        os.makedirs(MODELS_DIR, exist_ok=True)
 
-    features_df = build_features_from_db(db)
-    if len(features_df) < 10:
-        raise ValueError(f"Too few feature windows to train ({len(features_df)}). Need at least 10.")
+        features_df = build_features_from_db(db)
+        if len(features_df) < 10:
+            raise ValueError(f"Too few feature windows to train ({len(features_df)}). Need at least 10.")
 
-    scaler = ServiceAwareScaler()
-    scaled_matrix = scaler.fit_transform(features_df, FEATURE_COLUMNS)
+        eligible_records = _count_eligible_records(db)
+        scaler = ServiceAwareScaler()
+        scaled_matrix = scaler.fit_transform(features_df, FEATURE_COLUMNS)
 
-    model = IsolationForest(
-        contamination=contamination,
-        random_state=random_state,
-        n_estimators=100,
-    )
-    model.fit(scaled_matrix)
+        model = IsolationForest(
+            contamination=contamination,
+            random_state=random_state,
+            n_estimators=100,
+        )
+        model.fit(scaled_matrix)
 
-    now_iso = datetime.now(timezone.utc).isoformat()
-    info = {
-        "algorithm": "IsolationForest",
-        "contamination": contamination,
-        "random_state": random_state,
-        "features": FEATURE_COLUMNS,
-        "windows_count": int(len(features_df)),
-        "min_request_count": MIN_REQUEST_COUNT,
-        "trained_at": now_iso,
-    }
+        artifact_version = _generate_artifact_version()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        info = {
+            "algorithm": "IsolationForest",
+            "contamination": contamination,
+            "random_state": random_state,
+            "n_estimators": 100,
+            "features": FEATURE_COLUMNS,
+            "windows_count": int(len(features_df)),
+            "eligible_records": eligible_records,
+            "source_filter": ["runtime", "ingested"],
+            "min_request_count": MIN_REQUEST_COUNT,
+            "trained_at": now_iso,
+            "artifact_version": artifact_version,
+        }
 
-    joblib.dump(model, MODEL_PATH)
-    joblib.dump(scaler, SCALER_PATH)
-    with open(INFO_PATH, "w") as f:
-        json.dump(info, f, indent=2)
+        temp_dir = tempfile.mkdtemp(prefix="ml-artifacts-", dir=MODELS_DIR)
+        try:
+            temp_model = os.path.join(temp_dir, "isolation_forest.pkl")
+            temp_scaler = os.path.join(temp_dir, "scaler.pkl")
+            temp_info = os.path.join(temp_dir, "model_info.json")
+            joblib.dump(model, temp_model)
+            joblib.dump(scaler, temp_scaler)
+            with open(temp_info, "w") as f:
+                json.dump(info, f, indent=2)
+            shutil.move(temp_model, MODEL_PATH)
+            shutil.move(temp_scaler, SCALER_PATH)
+            shutil.move(temp_info, INFO_PATH)
+        finally:
+            if os.path.exists(temp_dir):
+                shutil.rmtree(temp_dir, ignore_errors=True)
 
-    return info
+        return info
 
 
 def load_artifacts() -> Tuple[IsolationForest, ServiceAwareScaler, Dict[str, Any]]:
@@ -202,16 +256,39 @@ def load_artifacts() -> Tuple[IsolationForest, ServiceAwareScaler, Dict[str, Any
     if not os.path.exists(MODEL_PATH) or not os.path.exists(SCALER_PATH) or not os.path.exists(INFO_PATH):
         raise FileNotFoundError("Model artifacts not found. Call /ml/train first.")
 
-    model = joblib.load(MODEL_PATH)
-    scaler = joblib.load(SCALER_PATH)
-    with open(INFO_PATH, "r") as f:
-        info = json.load(f)
+    with ML_ARTIFACT_LOCK:
+        try:
+            model = joblib.load(MODEL_PATH)
+            scaler = joblib.load(SCALER_PATH)
+            with open(INFO_PATH, "r") as f:
+                info = json.load(f)
+        except Exception as exc:
+            raise ValueError(f"Model artifacts are invalid or incompatible: {exc}") from exc
 
-    return model, scaler, info
+        if not isinstance(model, IsolationForest):
+            raise ValueError("Model artifact is not a compatible IsolationForest")
+        if not isinstance(scaler, ServiceAwareScaler):
+            raise ValueError("Scaler artifact is not compatible")
+        if not isinstance(info, dict) or not info.get("artifact_version"):
+            raise ValueError("Model metadata is missing or invalid")
+        if info.get("features") != FEATURE_COLUMNS:
+            raise ValueError("Model feature schema is incompatible")
+
+        return model, scaler, info
 
 
 def is_model_trained() -> bool:
-    return os.path.exists(MODEL_PATH) and os.path.exists(SCALER_PATH) and os.path.exists(INFO_PATH)
+    if not (
+        os.path.exists(MODEL_PATH)
+        and os.path.exists(SCALER_PATH)
+        and os.path.exists(INFO_PATH)
+    ):
+        return False
+    try:
+        load_artifacts()
+        return True
+    except Exception:
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -222,11 +299,12 @@ def detect_anomalies(db: Session) -> Tuple[List[Dict[str, Any]], pd.DataFrame]:
     Loads trained model & scaler, builds features from DB, predicts anomalies,
     and returns list of detected anomaly records sorted by score descending.
     """
-    model, scaler, _ = load_artifacts()
-    features_df = build_features_from_db(db)
+    with ML_ARTIFACT_LOCK:
+        model, scaler, _ = load_artifacts()
+        features_df = build_features_from_db(db)
 
     if features_df.empty:
-        return [], features_df
+        raise ValueError("Insufficient data: no runtime or ingested feature windows were found")
 
     scaled_matrix = scaler.transform(features_df)
     preds = model.predict(scaled_matrix)  # -1 = anomaly, 1 = normal

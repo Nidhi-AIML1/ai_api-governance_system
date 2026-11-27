@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 import governance as gov
 from database import get_db
+from admin_auth import require_admin_operation
 
 router = APIRouter(prefix="/governance", tags=["governance"])
 
@@ -36,7 +37,7 @@ def report(db: Session = Depends(get_db)) -> Dict[str, Any]:
     return {"setup": setup, "scan": scan}
 
 
-@router.post("/scan")
+@router.post("/scan", dependencies=[Depends(require_admin_operation)])
 def scan_now(db: Session = Depends(get_db)) -> Dict[str, Any]:
     """Abhi ek scan chalao."""
     return gov.run_scan(db, trigger="manual")
@@ -48,7 +49,7 @@ def scans(limit: int = 10, db: Session = Depends(get_db)) -> List[Dict[str, Any]
     return gov.list_scans(db, limit)
 
 
-@router.post("/seed-demo")
+@router.post("/seed-demo", dependencies=[Depends(require_admin_operation)])
 def seed_demo(db: Session = Depends(get_db)) -> Dict[str, Any]:
     """Demo ke liye API catalog, documented architecture aur kuch extra (nakli) traffic banata hai, phir scan chalata hai."""
     try:
@@ -59,7 +60,7 @@ def seed_demo(db: Session = Depends(get_db)) -> Dict[str, Any]:
     return {"seeded": info, "summary": scan["summary"]}
 
 
-@router.delete("/seed-demo")
+@router.delete("/seed-demo", dependencies=[Depends(require_admin_operation)])
 def remove_demo(db: Session = Depends(get_db)) -> Dict[str, int]:
     """Demo data hata deta hai (extra traffic, catalog, documented architecture, scans)."""
     return gov.remove_demo(db)

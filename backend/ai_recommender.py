@@ -19,11 +19,11 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import httpx
-from sqlalchemy import Column, DateTime, Integer, String, Text, case, func, text
+from sqlalchemy import Column, DateTime, Integer, String, Text, case, func, or_
 from sqlalchemy.orm import Session
 
 from database import Base, engine
-from models import ApiLog, Service
+from models import Anomaly, ApiLog, Service, Recommendation
 
 # ---------------------------------------------------------------------------
 # Settings (.env file se, har call par padhi jati hai - restart nahi chahiye)
@@ -69,37 +69,31 @@ def get_ai_status() -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Database table: recommendations (naya table, purane tables ko touch nahi karta)
-# ---------------------------------------------------------------------------
-class Recommendation(Base):
-    __tablename__ = "recommendations"
-    id = Column(Integer, primary_key=True, index=True)
-    anomaly_id = Column(Integer, unique=True, nullable=False, index=True)
-    service_id = Column(Integer, nullable=False)
-    source = Column(String, nullable=False)
-    priority = Column(String)
-    summary = Column(Text)
-    probable_causes = Column(Text)   # JSON list
-    impact = Column(Text)
-    suggested_fixes = Column(Text)   # JSON list
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
-
-
-Base.metadata.create_all(bind=engine, tables=[Recommendation.__table__])
-
-
-# ---------------------------------------------------------------------------
 # Context building: anomaly + service ka normal behaviour + dependencies
 # ---------------------------------------------------------------------------
 def load_anomaly(db: Session, anomaly_id: int) -> Optional[Dict[str, Any]]:
-    row = db.execute(
-        text(
-            "SELECT id, service_id, window_start, window_end, score, "
-            "avg_response_ms, error_rate FROM anomalies WHERE id = :i"
-        ),
-        {"i": anomaly_id},
-    ).mappings().first()
-    return dict(row) if row else None
+    row = db.get(Anomaly, anomaly_id)
+    if row is None:
+        return None
+    return {
+        "id": row.id,
+        "service_id": row.service_id,
+        "window_start": row.window_start,
+        "window_end": row.window_end,
+        "score": row.score,
+        "avg_response_ms": row.avg_response_ms,
+        "error_rate": row.error_rate,
+    }
+
+
+def _utc_naive(value: Any) -> Optional[datetime]:
+    if value is None:
+        return None
+    if not isinstance(value, datetime):
+        value = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if value.tzinfo is not None:
+        value = value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
 
 
 def build_context(db: Session, anomaly: Dict[str, Any]) -> Dict[str, Any]:
@@ -107,11 +101,23 @@ def build_context(db: Session, anomaly: Dict[str, Any]) -> Dict[str, Any]:
     service = db.get(Service, sid)
     name = service.name if service else f"service-{sid}"
 
-    total, avg_rt, errors = db.query(
+    baseline_query = db.query(
         func.count(ApiLog.id),
         func.avg(ApiLog.response_time_ms),
-        func.sum(case((ApiLog.status_code >= 500, 1), else_=0)),
-    ).filter(ApiLog.service_id == sid).one()
+        func.sum(case((
+            (ApiLog.status_code >= 500) & (ApiLog.status_code <= 597), 1
+        ), else_=0)),
+    ).filter(
+        ApiLog.service_id == sid,
+        ApiLog.source.in_(["runtime", "ingested"]),
+    )
+    window_start = _utc_naive(anomaly.get("window_start"))
+    window_end = _utc_naive(anomaly.get("window_end"))
+    if window_start is not None and window_end is not None:
+        baseline_query = baseline_query.filter(
+            or_(ApiLog.timestamp < window_start, ApiLog.timestamp >= window_end)
+        )
+    total, avg_rt, errors = baseline_query.one()
     base_avg = float(avg_rt or 0.0)
     base_err_pct = (float(errors or 0) / total * 100.0) if total else 0.0
 
@@ -131,6 +137,19 @@ def build_context(db: Session, anomaly: Dict[str, Any]) -> Dict[str, Any]:
     except Exception:
         pass
 
+    from governance import latest_scan
+
+    scan = latest_scan(db)
+    governance_issues = [
+        {
+            "title": finding["title"],
+            "severity": finding["severity"],
+            "recommendation": finding["recommendation"],
+        }
+        for finding in (scan or {}).get("findings", [])
+        if finding.get("service") == name
+    ]
+
     obs_avg = float(anomaly.get("avg_response_ms") or 0.0)
     obs_err_pct = float(anomaly.get("error_rate") or 0.0) * 100.0
     ratio = (obs_avg / base_avg) if base_avg > 0 else 1.0
@@ -148,6 +167,7 @@ def build_context(db: Session, anomaly: Dict[str, Any]) -> Dict[str, Any]:
         "depends_on": depends_on,
         "called_by_directly": called_by,
         "all_services_affected_if_it_fails": affected,
+        "governance_issues": governance_issues,
     }
 
 
@@ -257,6 +277,16 @@ def rule_based_recommendation(ctx: Dict[str, Any]) -> Dict[str, Any]:
             f"Compare this window with GET /analytics/services/{ctx['service_id']}/timeseries.",
             "Consider ignoring it if it does not repeat.",
         ]
+
+    governance_issues = ctx.get("governance_issues", [])
+    if governance_issues:
+        issue_titles = "; ".join(issue["title"] for issue in governance_issues[:3])
+        summary += f" Governance checks also found: {issue_titles}."
+        causes.extend(
+            f"{issue['severity']} governance finding: {issue['title']}."
+            for issue in governance_issues[:3]
+        )
+        fixes.extend(issue["recommendation"] for issue in governance_issues[:3])
 
     # dedupe, order maintain
     fixes = list(dict.fromkeys(fixes))
@@ -393,6 +423,7 @@ def recommendation_to_dict(row: Recommendation) -> Dict[str, Any]:
     return {
         "id": row.id,
         "anomaly_id": row.anomaly_id,
+        "anomaly_occurrence_id": row.anomaly_occurrence_id,
         "service_id": row.service_id,
         "source": row.source,
         "priority": row.priority,
@@ -405,9 +436,37 @@ def recommendation_to_dict(row: Recommendation) -> Dict[str, Any]:
 
 
 def save_recommendation(db: Session, anomaly_id: int, service_id: int, rec: Dict[str, Any]) -> Recommendation:
+    """
+    Save or update a recommendation for an anomaly.
+    Attempts to link the recommendation to the most recent AnomalyOccurrence
+    for the same (service_id, window_start) if available.
+    """
+    # Look up the anomaly to get window_start
+    from models import Anomaly, AnomalyOccurrence
+    anomaly = db.get(Anomaly, anomaly_id)
+    
+    # Try to find the most recent AnomalyOccurrence for this (service_id, window_start)
+    occurrence_id = None
+    if anomaly:
+        occurrence = (
+            db.query(AnomalyOccurrence)
+            .filter(
+                AnomalyOccurrence.service_id == service_id,
+                AnomalyOccurrence.window_start == anomaly.window_start,
+            )
+            .order_by(AnomalyOccurrence.detected_at.desc())
+            .first()
+        )
+        if occurrence:
+            occurrence_id = occurrence.id
+    
     row = db.query(Recommendation).filter_by(anomaly_id=anomaly_id).first()
     if row is None:
-        row = Recommendation(anomaly_id=anomaly_id, service_id=service_id)
+        row = Recommendation(
+            anomaly_id=anomaly_id,
+            service_id=service_id,
+            anomaly_occurrence_id=occurrence_id,
+        )
         db.add(row)
     row.source = rec["source"]
     row.priority = rec["priority"]
@@ -416,6 +475,9 @@ def save_recommendation(db: Session, anomaly_id: int, service_id: int, rec: Dict
     row.impact = rec["impact"]
     row.suggested_fixes = json.dumps(rec["suggested_fixes"])
     row.created_at = datetime.now(timezone.utc)
+    # Update occurrence_id on existing recommendations if we found a newer one
+    if occurrence_id and row.anomaly_occurrence_id != occurrence_id:
+        row.anomaly_occurrence_id = occurrence_id
     db.commit()
     db.refresh(row)
     return row
