@@ -3,9 +3,11 @@ import hmac
 import logging
 import os
 import re
+import threading
 import time
 import uuid
 from collections import defaultdict, deque
+from contextlib import asynccontextmanager
 from threading import Lock
 from typing import List, Optional
 
@@ -22,12 +24,85 @@ import graph      # Phase 3 – dependency graph router
 import ml_routes  # Phase 4 – ML anomaly detection router
 import dashboard_routes
 import monitoring_routes
+import monitoring
 from traffic_generator import generate_demo_traffic
 
 models.Base.metadata.create_all(bind=engine)
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="AI-Powered API & Microservice Governance Engine")
+_auto_monitor_guard = Lock()
+_auto_monitor_thread: Optional[threading.Thread] = None
+_auto_monitor_stop: Optional[threading.Event] = None
+
+
+def _auto_monitoring_enabled() -> bool:
+    if os.environ.get("MONITORING_AUTOSCAN", "1") == "0":
+        return False
+    if os.environ.get("GOVERNANCE_TEST_MODE") == "1":
+        return False
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        return False
+    return True
+
+
+def _auto_monitoring_interval_seconds() -> float:
+    try:
+        return max(5.0, float(os.environ.get("MONITORING_INTERVAL_SECONDS", "15")))
+    except ValueError:
+        return 15.0
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global _auto_monitor_thread, _auto_monitor_stop
+    stop_event: Optional[threading.Event] = None
+    with _auto_monitor_guard:
+        if _auto_monitoring_enabled() and (
+            _auto_monitor_thread is None or not _auto_monitor_thread.is_alive()
+        ):
+            stop_event = threading.Event()
+            _auto_monitor_stop = stop_event
+            interval = _auto_monitoring_interval_seconds()
+
+            def _monitor_loop() -> None:
+                # Run first check shortly after startup, then every interval seconds
+                if stop_event.wait(2.0):
+                    return
+                while not stop_event.is_set():
+                    try:
+                        db = SessionLocal()
+                        try:
+                            monitoring.run_monitoring_cycle_if_idle(db)
+                        finally:
+                            db.close()
+                    except Exception:
+                        logger.exception("Automatic monitoring cycle failed")
+                    if stop_event.wait(interval):
+                        break
+
+            _auto_monitor_thread = threading.Thread(
+                target=_monitor_loop,
+                daemon=True,
+                name="auto-endpoint-monitoring",
+            )
+            _auto_monitor_thread.start()
+
+    try:
+        yield
+    finally:
+        with _auto_monitor_guard:
+            if _auto_monitor_stop is not None:
+                _auto_monitor_stop.set()
+            if _auto_monitor_thread is not None and _auto_monitor_thread.is_alive():
+                _auto_monitor_thread.join(timeout=2.0)
+            _auto_monitor_thread = None
+            _auto_monitor_stop = None
+
+
+app = FastAPI(
+    title="AI-Powered API & Microservice Governance Engine",
+    lifespan=lifespan,
+)
 
 INGEST_TOKEN_ENV = "API_LOG_INGEST_TOKEN"
 LOG_INGEST_MAX_BYTES = 16 * 1024

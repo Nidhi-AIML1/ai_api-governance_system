@@ -84,6 +84,7 @@ export default function App() {
   const [lastUpdated, setLastUpdated] = useState(null);
   const refreshInFlight = useRef(false);
   const refreshPending = useRef(false);
+  const nextRefreshSilentRef = useRef(false);
   const monitoringRunInFlight = useRef(false);
 
   const [summary, setSummary] = useState(null);
@@ -154,9 +155,13 @@ export default function App() {
       refreshPending.current = true;
       return;
     }
+    const isSilent = nextRefreshSilentRef.current;
+    nextRefreshSilentRef.current = false;
     refreshInFlight.current = true;
-    setRefreshing(true);
-    setBackendError("");
+    if (!isSilent) {
+      setRefreshing(true);
+      setBackendError("");
+    }
     (async () => {
       try {
         // analytics-only: reads current state, no governance scan, no monitoring cycle
@@ -240,6 +245,7 @@ export default function App() {
         if (nextEndpointHistory !== null && curEndpointId) {
           setMonitoringHistory({ endpointId: curEndpointId, rows: nextEndpointHistory });
         }
+        setBackendError("");
         setLastUpdated(new Date());
       } catch (e) {
         setBackendError(e.message || "The backend refresh failed.");
@@ -331,6 +337,17 @@ export default function App() {
     }
     throw new Error("The cycle did not reach a confirmed final state before polling timed out.");
   }
+
+  // 15-second silent auto-refresh so Overview, Monitoring, and Dependencies stay current
+  // without flickering or clearing form inputs.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (refreshInFlight.current || monitoringRunInFlight.current) return;
+      nextRefreshSilentRef.current = true;
+      setRefreshKey((key) => key + 1);
+    }, 15000);
+    return () => clearInterval(timer);
+  }, []);
 
   // ---------------------------------------------------------------------------
   // Refresh Analytics: reload all analytics without touching monitoring.
@@ -594,7 +611,9 @@ export default function App() {
   // 3) Keep the selected service data current after a refresh or range change.
   useEffect(() => {
     if (selectedId === null) return;
-    setSeriesLoading(true);
+    if (series.length === 0) {
+      setSeriesLoading(true);
+    }
     api(`/analytics/services/${selectedId}/timeseries?hours=${hours}&interval_minutes=${pickInterval(hours)}`)
       .then(setSeries)
       .catch(() => setSeries([]))
@@ -713,7 +732,7 @@ export default function App() {
               </select>
             )}
             {lastUpdated && (
-              <span className="muted small">Updated {lastUpdated.toLocaleString("en-IN")}</span>
+              <span className="muted small">Last updated: {lastUpdated.toLocaleString("en-IN")}</span>
             )}
             <button
               className="primary"

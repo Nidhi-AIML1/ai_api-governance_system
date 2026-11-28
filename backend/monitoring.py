@@ -2,6 +2,7 @@
 
 import json
 import os
+import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -16,6 +17,7 @@ from models import ApiLog, MonitoredEndpoint, MonitoringCycle
 
 MAX_WORKERS = 8
 DEFAULT_WORKERS = 4
+_monitoring_cycle_lock = threading.RLock()
 
 
 def utc_isoformat(value: datetime) -> str:
@@ -93,8 +95,23 @@ def _probe(endpoint: dict[str, Any], cycle_id: str) -> dict[str, Any]:
         }
 
 
+def run_monitoring_cycle_if_idle(db: Session) -> dict[str, Any] | None:
+    """Run a monitoring cycle only if no other cycle is currently in progress."""
+    if not _monitoring_cycle_lock.acquire(blocking=False):
+        return None
+    try:
+        return run_monitoring_cycle(db)
+    finally:
+        _monitoring_cycle_lock.release()
+
+
 def run_monitoring_cycle(db: Session) -> dict[str, Any]:
     """Check each enabled endpoint once and persist one event per cycle/endpoint."""
+    with _monitoring_cycle_lock:
+        return _run_monitoring_cycle_locked(db)
+
+
+def _run_monitoring_cycle_locked(db: Session) -> dict[str, Any]:
     endpoints = (
         db.query(MonitoredEndpoint)
         .filter(MonitoredEndpoint.enabled == 1)
