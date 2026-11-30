@@ -928,7 +928,35 @@ export function MonitoringPanel({
   );
 }
 
-export function MonitoringOverview({ summary, cycleState, cycleError }) {
+function findUpstreamCallers(serviceId, edges = [], nameById = {}) {
+  if (!serviceId || !Array.isArray(edges) || edges.length === 0) return [];
+  const visited = new Set([serviceId]);
+  const queue = [serviceId];
+  const callers = [];
+  while (queue.length > 0) {
+    const targetId = queue.shift();
+    for (const edge of edges) {
+      if (edge.target === targetId && edge.source != null && !visited.has(edge.source)) {
+        visited.add(edge.source);
+        queue.push(edge.source);
+        callers.push(edge.source_name || nameById[edge.source] || `Service #${edge.source}`);
+      }
+    }
+  }
+  return callers;
+}
+
+export function MonitoringOverview({
+  summary,
+  cycleState,
+  cycleError,
+  services = [],
+  graph = { nodes: [], edges: [] },
+}) {
+  const nameById = Object.fromEntries([
+    ...(graph?.nodes || []).map((n) => [n.id, n.name]),
+    ...(services || []).map((s) => [s.id, s.name]),
+  ]);
   return (
     <Panel
       title="Latest real endpoint monitoring cycle"
@@ -954,17 +982,25 @@ export function MonitoringOverview({ summary, cycleState, cycleError }) {
       </div>
       {summary?.endpoint_results?.some((row) => row.outcome !== "healthy") && (
         <div className="monitoring-failure-list">
-          {summary.endpoint_results.filter((row) => row.outcome !== "healthy").map((row) => (
-            <div key={row.endpoint_id}>
-              <b>
-                {row.method} {row.endpoint} · {row.outcome} ·{" "}
-                {monitoringStatusLabel(row.outcome, row.status_code)} · {Math.round(row.response_time_ms)} ms
-              </b>
-              <span>
-                {row.error_detail || "No error details"} · {fmtDateTime(row.timestamp)}
-              </span>
-            </div>
-          ))}
+          {summary.endpoint_results.filter((row) => row.outcome !== "healthy").map((row) => {
+            const svcName = row.service_name || nameById[row.service_id] || `Service #${row.service_id}`;
+            const statusText = monitoringStatusLabel(row.outcome, row.status_code);
+            const callers = findUpstreamCallers(row.service_id, graph?.edges || [], nameById);
+            return (
+              <div key={row.endpoint_id}>
+                <b>
+                  {svcName} fail hai ({statusText}) · {row.method} {row.endpoint} · {Math.round(row.response_time_ms)} ms
+                </b>
+                <span>
+                  {callers.length > 0
+                    ? `${callers.join(", ")} par asar pad sakta hai`
+                    : "Koi upstream caller dependency abhi observed nahi hai"}
+                  {" · "}
+                  {row.error_detail || "No error details"} · {fmtDateTime(row.timestamp)}
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
     </Panel>

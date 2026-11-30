@@ -778,6 +778,8 @@ export default function App() {
               summary={monitoring}
               cycleState={monitoringRunState}
               cycleError={monitoringRunError}
+              services={services}
+              graph={graphData}
             />
 
             <div className="overview-primary-grid">
