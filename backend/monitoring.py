@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 from sqlalchemy.orm import Session
 
-from models import ApiLog, MonitoredEndpoint, MonitoringCycle
+from models import ApiLog, MonitoredEndpoint, MonitoringCycle, Service
 
 MAX_WORKERS = 8
 DEFAULT_WORKERS = 4
@@ -249,6 +249,88 @@ def monitoring_cycle_summary(db: Session, cycle: MonitoringCycle) -> dict[str, A
             if cycle.configured_count == 0 else None
         ),
     }
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def compute_incident_history(db: Session, limit: int = 50) -> list[dict[str, Any]]:
+    """Derive fail/recover incident spans chronologically from persisted monitoring logs."""
+    rows = (
+        db.query(ApiLog, Service.name)
+        .join(Service, ApiLog.service_id == Service.id)
+        .filter(ApiLog.source == "monitoring", ~Service.name.like("test-service-%"))
+        .order_by(ApiLog.timestamp.asc(), ApiLog.id.asc())
+        .all()
+    )
+
+    open_incidents: dict[tuple[int, Any], dict[str, Any]] = {}
+    incidents: list[dict[str, Any]] = []
+    now = datetime.now(timezone.utc)
+
+    for row, service_name in rows:
+        metadata = json.loads(row.request_metadata or "{}")
+        outcome = metadata.get("outcome") or (
+            "healthy" if 200 <= row.status_code < 300 else "http_failure"
+        )
+        key = (
+            row.service_id,
+            row.monitored_endpoint_id if row.monitored_endpoint_id is not None else row.endpoint,
+        )
+        ts = _as_utc(row.timestamp) if row.timestamp else now
+
+        if outcome != "healthy":
+            if key not in open_incidents:
+                open_incidents[key] = {
+                    "service_id": row.service_id,
+                    "service_name": service_name,
+                    "endpoint_id": row.monitored_endpoint_id,
+                    "endpoint": row.endpoint,
+                    "method": row.method,
+                    "fail_time": ts,
+                    "recover_time": None,
+                    "http_code": row.status_code,
+                    "outcome": outcome,
+                    "error_detail": metadata.get("error_detail"),
+                    "status": "ongoing",
+                    "failed_checks": 1,
+                }
+            else:
+                open_incidents[key]["failed_checks"] += 1
+        else:
+            if key in open_incidents:
+                inc = open_incidents.pop(key)
+                inc["recover_time"] = ts
+                inc["status"] = "resolved"
+                inc["duration_seconds"] = max(0.0, round((ts - inc["fail_time"]).total_seconds(), 1))
+                incidents.append(inc)
+
+    for inc in open_incidents.values():
+        inc["duration_seconds"] = max(0.0, round((now - inc["fail_time"]).total_seconds(), 1))
+        incidents.append(inc)
+
+    incidents.sort(key=lambda item: item["fail_time"], reverse=True)
+    result = []
+    for item in incidents[:limit]:
+        result.append({
+            "service_id": item["service_id"],
+            "service_name": item["service_name"],
+            "endpoint_id": item["endpoint_id"],
+            "endpoint": item["endpoint"],
+            "method": item["method"],
+            "fail_time": utc_isoformat(item["fail_time"]),
+            "recover_time": utc_isoformat(item["recover_time"]) if item["recover_time"] else None,
+            "duration_seconds": item["duration_seconds"],
+            "http_code": item["http_code"],
+            "outcome": item["outcome"],
+            "error_detail": item["error_detail"],
+            "status": item["status"],
+            "failed_checks": item["failed_checks"],
+        })
+    return result
 
 
 def latest_monitoring_cycle(db: Session) -> dict[str, Any]:

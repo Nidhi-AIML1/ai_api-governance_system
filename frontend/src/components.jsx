@@ -380,6 +380,65 @@ function monitoringStatusLabel(outcome, statusCode) {
   return `HTTP ${statusCode}`;
 }
 
+function fmtDuration(seconds) {
+  const s = Math.max(0, Math.round(Number(seconds) || 0));
+  if (s < 60) return `${s}s`;
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  if (mins < 60) return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+}
+
+export function IncidentHistoryPanel({ incidents = [], limit = null, title = "Incident History" }) {
+  const rows = limit ? incidents.slice(0, limit) : incidents;
+  return (
+    <Panel
+      title={title}
+      desc="Fail and recover intervals derived from live endpoint monitoring results."
+      className="monitoring-incidents"
+    >
+      {rows.length === 0 ? (
+        <div className="empty">No outage incidents recorded in monitoring history.</div>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Service</th>
+                <th>Endpoint</th>
+                <th>Status</th>
+                <th>Fail Time</th>
+                <th>Recover Time</th>
+                <th>Duration</th>
+                <th>HTTP Code</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((inc, idx) => (
+                <tr key={`${inc.service_id}-${inc.fail_time}-${idx}`}>
+                  <td><b>{inc.service_name}</b></td>
+                  <td><span className="method">{inc.method}</span> <code>{inc.endpoint}</code></td>
+                  <td>
+                    <span className={"badge " + (inc.status === "ongoing" ? "Critical" : "Healthy")}>
+                      {inc.status === "ongoing" ? "Ongoing" : "Recovered"}
+                    </span>
+                  </td>
+                  <td>{fmtDateTime(inc.fail_time)}</td>
+                  <td>{inc.recover_time ? fmtDateTime(inc.recover_time) : "Still failing"}</td>
+                  <td>{fmtDuration(inc.duration_seconds)}</td>
+                  <td>{monitoringStatusLabel(inc.outcome, inc.http_code)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 /* ================================================================== */
 /* Shared Admin Token input & Demo Controls                           */
 /* ================================================================== */

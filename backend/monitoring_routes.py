@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 import models
 import schemas
 from database import get_db
-from monitoring import latest_monitoring_cycle, run_monitoring_cycle, utc_isoformat
+from monitoring import compute_incident_history, latest_monitoring_cycle, run_monitoring_cycle, utc_isoformat
 from admin_auth import require_monitoring_admin
 
 router = APIRouter(tags=["monitoring"])
@@ -19,6 +19,13 @@ router = APIRouter(tags=["monitoring"])
 @router.get("/monitoring/latest")
 def get_latest_monitoring_cycle(db: Session = Depends(get_db)):
     return latest_monitoring_cycle(db)
+
+
+@router.get("/monitoring/incidents")
+def get_monitoring_incidents(limit: int = 50, db: Session = Depends(get_db)):
+    if not 1 <= limit <= 200:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 200")
+    return compute_incident_history(db, limit=limit)
 
 
 @router.post("/monitoring/run", dependencies=[Depends(require_monitoring_admin)])

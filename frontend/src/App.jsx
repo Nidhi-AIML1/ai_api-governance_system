@@ -12,6 +12,7 @@ import {
   GovernanceSummary,
   HealthDonut,
   HealthTable,
+  IncidentHistoryPanel,
   MlPanel,
   MonitoringOverview,
   MonitoringPanel,
@@ -91,6 +92,7 @@ export default function App() {
   const [summary, setSummary] = useState(null);
   const [services, setServices] = useState([]);
   const [monitoring, setMonitoring] = useState(null);
+  const [monitoringIncidents, setMonitoringIncidents] = useState([]);
   const [monitoringRunState, setMonitoringRunState] = useState("not_run");
   const [monitoringRunError, setMonitoringRunError] = useState("");
   const [monitorAdminToken, setMonitorAdminToken] = useState(
@@ -197,6 +199,7 @@ export default function App() {
           api("/governance/report"),
           api("/governance/scans?limit=8"),
           api("/monitoring/latest"),
+          api("/monitoring/incidents?limit=50").catch(() => []),
           api("/services"),
           monitorAdminToken
             ? api("/monitoring/endpoints", { headers: { Authorization: `Bearer ${monitorAdminToken}` } }).catch(() => [])
@@ -220,6 +223,7 @@ export default function App() {
           nextGovReport,
           nextGovScans,
           latestMonitoring,
+          nextIncidents,
           registeredServices,
           nextEndpoints,
           nextDetectionHistory,
@@ -230,6 +234,7 @@ export default function App() {
         setDataRange(latestRange);
         setSummary(nextSummary);
         setMonitoring(latestMonitoring);
+        setMonitoringIncidents(Array.isArray(nextIncidents) ? nextIncidents : []);
         setMonitoringRunState(getMonitoringCycleState(latestMonitoring));
         setServices(registeredServices);
         setHealth(nextHealth);
@@ -843,6 +848,7 @@ export default function App() {
               services={services}
               graph={graphData}
             />
+            <IncidentHistoryPanel incidents={monitoringIncidents} limit={10} title="Recent Incident History" />
 
             <div className="overview-primary-grid">
               <GovernanceSummary report={govReport} onOpen={() => navigate("governance")} />
@@ -882,6 +888,7 @@ export default function App() {
               onRunMonitoring={runMonitoringRefresh}
               monitoringRunning={monitoringRunState === "running" || monitoringRunInFlight.current}
             />
+            <IncidentHistoryPanel incidents={monitoringIncidents} limit={50} />
             <HealthTable rows={realHealth} selectedId={selectedId} onSelect={setSelectedId} rangeLabel={rangeLabel} />
             <TrendCharts
               series={series}
