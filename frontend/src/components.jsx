@@ -18,7 +18,7 @@ import {
 import {
   Activity, AlertTriangle, Archive, BarChart3, Bot, Boxes, Brain, FileQuestion, FileText, Gauge, Globe,
   ChevronLeft, ChevronRight, Inbox, LayoutDashboard, Lightbulb, ListChecks, Lock, Network, Play, ScanSearch, Scale, Search,
-  Send, ServerCrash, ShieldCheck, Sparkles, Wrench,
+  Send, ServerCrash, ShieldCheck, Sparkles, Wrench, X,
 } from "lucide-react";
 import { fmtAxis, fmtDateTime, num, parseUtc, pct } from "./api.js";
 
@@ -1113,6 +1113,83 @@ function findUpstreamCallers(serviceId, edges = [], nameById = {}) {
     }
   }
   return callers;
+}
+
+export function getFailureAlertKey(summary) {
+  const failed = (summary?.endpoint_results || []).filter((row) => row.outcome !== "healthy");
+  if (failed.length === 0) return "";
+  return failed
+    .map((row) => `${row.service_id}:${row.endpoint_id}:${row.outcome}:${row.status_code}`)
+    .sort()
+    .join("|");
+}
+
+export function FailureAlertPopup({
+  summary,
+  services = [],
+  graph = { nodes: [], edges: [] },
+  dismissedKey,
+  onDismiss,
+  onOpenMonitoring,
+}) {
+  const failed = (summary?.endpoint_results || []).filter((row) => row.outcome !== "healthy");
+  const failureKey = getFailureAlertKey(summary);
+  if (failed.length === 0 || failureKey === dismissedKey) {
+    return null;
+  }
+
+  const nameById = Object.fromEntries([
+    ...(graph?.nodes || []).map((n) => [n.id, n.name]),
+    ...(services || []).map((s) => [s.id, s.name]),
+  ]);
+
+  return (
+    <div className="failure-alert-popup" role="alertdialog" aria-live="assertive" aria-label="Service failure alert">
+      <div className="failure-alert-head">
+        <div className="failure-alert-title">
+          <AlertTriangle size={18} />
+          <span>Service Failure Alert ({failed.length})</span>
+        </div>
+        <button
+          type="button"
+          className="failure-alert-close"
+          aria-label="Dismiss failure alert"
+          onClick={() => onDismiss(failureKey)}
+        >
+          <X size={16} />
+        </button>
+      </div>
+      <div className="failure-alert-body">
+        {failed.map((row) => {
+          const svcName = row.service_name || nameById[row.service_id] || `Service #${row.service_id}`;
+          const statusText = monitoringStatusLabel(row.outcome, row.status_code);
+          const callers = findUpstreamCallers(row.service_id, graph?.edges || [], nameById);
+          return (
+            <div className="failure-alert-item" key={row.endpoint_id ?? `${row.service_id}-${row.endpoint}`}>
+              <div>
+                <b>{svcName}</b> ({statusText}) · <code>{row.method} {row.endpoint}</code>
+              </div>
+              <div className="muted small">
+                {callers.length > 0
+                  ? `Affected callers: ${callers.join(", ")}`
+                  : "No upstream caller dependency observed"}
+                {" · "}
+                {fmtDateTime(row.timestamp)}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="failure-alert-actions">
+        <button type="button" className="small primary" onClick={onOpenMonitoring}>
+          Open Monitoring
+        </button>
+        <button type="button" className="small" onClick={() => onDismiss(failureKey)}>
+          Dismiss
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export function MonitoringOverview({

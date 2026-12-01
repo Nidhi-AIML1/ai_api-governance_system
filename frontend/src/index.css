@@ -433,6 +433,72 @@ button.danger-btn:hover:not(:disabled) {
   gap: 12px;
 }
 
+/* ===== Failure Alert Popup ===== */
+.failure-alert-popup {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 1000;
+  width: min(420px, calc(100vw - 32px));
+  background: var(--bg-card);
+  border: 1px solid var(--status-critical);
+  border-left: 4px solid var(--status-critical);
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.failure-alert-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.failure-alert-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--status-critical);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.failure-alert-close {
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+
+.failure-alert-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.failure-alert-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-critical);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.failure-alert-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
 /* ===== Cards ===== */
 .card {
   background: var(--bg-card);

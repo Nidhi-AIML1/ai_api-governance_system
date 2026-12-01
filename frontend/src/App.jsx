@@ -8,6 +8,8 @@ import {
   DependencyGraph,
   EndpointTable,
   Explain,
+  FailureAlertPopup,
+  getFailureAlertKey,
   GovernancePage,
   GovernanceSummary,
   HealthDonut,
@@ -144,6 +146,7 @@ export default function App() {
   const [demoBusy, setDemoBusy] = useState("");
   const [demoStatus, setDemoStatus] = useState("");
   const [demoError, setDemoError] = useState("");
+  const [dismissedFailureKey, setDismissedFailureKey] = useState("");
 
   const monitoringHistoryRef = useRef(monitoringHistory);
   monitoringHistoryRef.current = monitoringHistory;
@@ -766,6 +769,12 @@ export default function App() {
     }
   }
 
+  useEffect(() => {
+    if (!getFailureAlertKey(monitoring)) {
+      setDismissedFailureKey("");
+    }
+  }, [monitoring]);
+
   const info = PAGE_INFO[page];
   const dataText = dataRange?.first_log ? `Data: ${fmtDate(dataRange.first_log)} to ${fmtDate(dataRange.last_log)}` : "";
   const anyBusy = refreshing || mlTrainBusy || mlDetectBusy || monitoringRunState === "running";
@@ -978,6 +987,15 @@ export default function App() {
 
         <footer className="footer">AI-Powered API and Microservice Governance Engine</footer>
       </main>
+
+      <FailureAlertPopup
+        summary={monitoring}
+        services={services}
+        graph={graphData}
+        dismissedKey={dismissedFailureKey}
+        onDismiss={setDismissedFailureKey}
+        onOpenMonitoring={() => navigate("monitoring")}
+      />
     </div>
   );
 }
