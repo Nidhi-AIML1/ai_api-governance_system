@@ -23,6 +23,7 @@ import {
   StatCards,
   TopAnomalies,
   TrendCharts,
+  UptimePanel,
 } from "./components.jsx";
 
 const RANGES = [
@@ -93,6 +94,7 @@ export default function App() {
   const [services, setServices] = useState([]);
   const [monitoring, setMonitoring] = useState(null);
   const [monitoringIncidents, setMonitoringIncidents] = useState([]);
+  const [monitoringUptime, setMonitoringUptime] = useState([]);
   const [monitoringRunState, setMonitoringRunState] = useState("not_run");
   const [monitoringRunError, setMonitoringRunError] = useState("");
   const [monitorAdminToken, setMonitorAdminToken] = useState(
@@ -200,6 +202,7 @@ export default function App() {
           api("/governance/scans?limit=8"),
           api("/monitoring/latest"),
           api("/monitoring/incidents?limit=50").catch(() => []),
+          api(`/monitoring/uptime${range === "all" ? "" : `?hours=${Number(range)}`}`).catch(() => []),
           api("/services"),
           monitorAdminToken
             ? api("/monitoring/endpoints", { headers: { Authorization: `Bearer ${monitorAdminToken}` } }).catch(() => [])
@@ -224,6 +227,7 @@ export default function App() {
           nextGovScans,
           latestMonitoring,
           nextIncidents,
+          nextUptime,
           registeredServices,
           nextEndpoints,
           nextDetectionHistory,
@@ -235,6 +239,7 @@ export default function App() {
         setSummary(nextSummary);
         setMonitoring(latestMonitoring);
         setMonitoringIncidents(Array.isArray(nextIncidents) ? nextIncidents : []);
+        setMonitoringUptime(Array.isArray(nextUptime) ? nextUptime : []);
         setMonitoringRunState(getMonitoringCycleState(latestMonitoring));
         setServices(registeredServices);
         setHealth(nextHealth);
@@ -847,6 +852,7 @@ export default function App() {
               cycleError={monitoringRunError}
               services={services}
               graph={graphData}
+              uptime={monitoringUptime}
             />
             <IncidentHistoryPanel incidents={monitoringIncidents} limit={10} title="Recent Incident History" />
 
@@ -888,6 +894,7 @@ export default function App() {
               onRunMonitoring={runMonitoringRefresh}
               monitoringRunning={monitoringRunState === "running" || monitoringRunInFlight.current}
             />
+            <UptimePanel rows={monitoringUptime} />
             <IncidentHistoryPanel incidents={monitoringIncidents} limit={50} />
             <HealthTable rows={realHealth} selectedId={selectedId} onSelect={setSelectedId} rangeLabel={rangeLabel} />
             <TrendCharts

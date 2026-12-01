@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -330,6 +330,57 @@ def compute_incident_history(db: Session, limit: int = 50) -> list[dict[str, Any
             "status": item["status"],
             "failed_checks": item["failed_checks"],
         })
+    return result
+
+
+def compute_service_uptime(db: Session, hours: int | None = None) -> list[dict[str, Any]]:
+    """Compute per-service uptime percentage strictly from persisted monitoring check logs."""
+    query = (
+        db.query(ApiLog, Service.name)
+        .join(Service, ApiLog.service_id == Service.id)
+        .filter(ApiLog.source == "monitoring", ~Service.name.like("test-service-%"))
+    )
+    if hours is not None:
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+        query = query.filter(ApiLog.timestamp >= cutoff)
+
+    rows = query.order_by(ApiLog.timestamp.asc(), ApiLog.id.asc()).all()
+    buckets: dict[int, dict[str, Any]] = {}
+    for row, service_name in rows:
+        metadata = json.loads(row.request_metadata or "{}")
+        outcome = metadata.get("outcome") or (
+            "healthy" if 200 <= row.status_code < 300 else "http_failure"
+        )
+        entry = buckets.setdefault(
+            row.service_id,
+            {
+                "service_id": row.service_id,
+                "service_name": service_name,
+                "total_checks": 0,
+                "healthy_checks": 0,
+                "failed_checks": 0,
+                "last_checked_at": None,
+                "latest_outcome": outcome,
+                "latest_status_code": row.status_code,
+            },
+        )
+        entry["total_checks"] += 1
+        if outcome == "healthy":
+            entry["healthy_checks"] += 1
+        else:
+            entry["failed_checks"] += 1
+        entry["last_checked_at"] = utc_isoformat(row.timestamp) if row.timestamp else entry["last_checked_at"]
+        entry["latest_outcome"] = outcome
+        entry["latest_status_code"] = row.status_code
+
+    result = []
+    for entry in buckets.values():
+        total = entry["total_checks"]
+        healthy = entry["healthy_checks"]
+        entry["uptime_percent"] = round((healthy / total) * 100.0, 2) if total else 0.0
+        result.append(entry)
+
+    result.sort(key=lambda item: item["service_name"])
     return result
 
 

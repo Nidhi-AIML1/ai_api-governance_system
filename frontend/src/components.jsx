@@ -391,6 +391,51 @@ function fmtDuration(seconds) {
   return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
 }
 
+export function UptimePanel({ rows = [] }) {
+  return (
+    <Panel
+      title="Service Uptime"
+      desc="Uptime percentage calculated directly from persisted endpoint monitoring checks."
+      className="monitoring-uptime"
+    >
+      {rows.length === 0 ? (
+        <div className="empty">No monitoring checks recorded yet.</div>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Service</th>
+                <th>Uptime %</th>
+                <th>Healthy / Total</th>
+                <th>Failed Checks</th>
+                <th>Latest Status</th>
+                <th>Last Checked</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((u) => {
+                const badgeClass =
+                  u.uptime_percent >= 99 ? "Healthy" : u.uptime_percent >= 90 ? "Warning" : "Critical";
+                return (
+                  <tr key={u.service_id}>
+                    <td><b>{u.service_name}</b></td>
+                    <td><span className={"badge " + badgeClass}>{Number(u.uptime_percent).toFixed(2)}%</span></td>
+                    <td>{num(u.healthy_checks)} / {num(u.total_checks)}</td>
+                    <td>{num(u.failed_checks)}</td>
+                    <td>{monitoringStatusLabel(u.latest_outcome, u.latest_status_code)}</td>
+                    <td>{fmtDateTime(u.last_checked_at)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 export function IncidentHistoryPanel({ incidents = [], limit = null, title = "Incident History" }) {
   const rows = limit ? incidents.slice(0, limit) : incidents;
   return (
@@ -1076,11 +1121,13 @@ export function MonitoringOverview({
   cycleError,
   services = [],
   graph = { nodes: [], edges: [] },
+  uptime = [],
 }) {
   const nameById = Object.fromEntries([
     ...(graph?.nodes || []).map((n) => [n.id, n.name]),
     ...(services || []).map((s) => [s.id, s.name]),
   ]);
+  const uptimeById = Object.fromEntries((uptime || []).map((u) => [u.service_id, u]));
   return (
     <Panel
       title="Latest real endpoint monitoring cycle"
@@ -1136,6 +1183,7 @@ export function MonitoringOverview({
                 <th>Endpoint</th>
                 <th>Result</th>
                 <th>Status</th>
+                <th>Uptime</th>
                 <th>Time</th>
               </tr>
             </thead>
@@ -1143,6 +1191,7 @@ export function MonitoringOverview({
               {summary.endpoint_results.map((row) => {
                 const svcName = row.service_name || nameById[row.service_id] || `Service #${row.service_id}`;
                 const passed = row.outcome === "healthy";
+                const svcUptime = uptimeById[row.service_id];
                 return (
                   <tr key={row.endpoint_id ?? `${row.service_id}-${row.endpoint}`}>
                     <td><b>{svcName}</b></td>
@@ -1153,6 +1202,7 @@ export function MonitoringOverview({
                       </span>
                     </td>
                     <td>{monitoringStatusLabel(row.outcome, row.status_code)}</td>
+                    <td>{svcUptime ? `${Number(svcUptime.uptime_percent).toFixed(2)}%` : "—"}</td>
                     <td>{Math.round(row.response_time_ms)} ms · {fmtDateTime(row.timestamp)}</td>
                   </tr>
                 );

@@ -3,14 +3,20 @@
 import os
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 import models
 import schemas
 from database import get_db
-from monitoring import compute_incident_history, latest_monitoring_cycle, run_monitoring_cycle, utc_isoformat
+from monitoring import (
+    compute_incident_history,
+    compute_service_uptime,
+    latest_monitoring_cycle,
+    run_monitoring_cycle,
+    utc_isoformat,
+)
 from admin_auth import require_monitoring_admin
 
 router = APIRouter(tags=["monitoring"])
@@ -26,6 +32,14 @@ def get_monitoring_incidents(limit: int = 50, db: Session = Depends(get_db)):
     if not 1 <= limit <= 200:
         raise HTTPException(status_code=422, detail="limit must be between 1 and 200")
     return compute_incident_history(db, limit=limit)
+
+
+@router.get("/monitoring/uptime")
+def get_monitoring_uptime(
+    hours: Optional[int] = Query(None, ge=1, le=87600),
+    db: Session = Depends(get_db),
+):
+    return compute_service_uptime(db, hours=hours)
 
 
 @router.post("/monitoring/run", dependencies=[Depends(require_monitoring_admin)])
