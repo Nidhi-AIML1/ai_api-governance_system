@@ -45,12 +45,21 @@ These numbers come from simulated data, so real traffic will give different numb
 
 ## Run it
 
-### Option 1: one double-click (Windows)
+### Option 1: Live Demo Launcher (`start.bat` — Windows, recommended)
 
-Double-click `start_all.bat`. It opens separate backend and frontend windows, then opens
-http://127.0.0.1:5173 once the frontend responds. Keep both windows open while using the app.
-On the first run, the backend creates its Python environment and both apps may install dependencies.
-If startup fails, leave the relevant window open and read the displayed error.
+1. Double-click `start.bat` in the project root (`governance-engine/`).
+2. It automatically (without restarting already-running services):
+   - Starts the **Backend** (`http://127.0.0.1:8000`) with `MONITORING_ADMIN_TOKEN` and `API_LOG_INGEST_TOKEN` (reads `backend/.env` if present, or uses local demo defaults).
+   - Waits for the backend and registers the 3 demo services idempotently via `backend/register_demo_services.py`.
+   - Starts the **Demo Services** (`order-service` on `8001`, `payment-service` on `8002`, `inventory-service` on `8003`), which send one real `POST /order` call every 10 seconds so **Total requests** keeps updating.
+   - Starts the **Frontend** (`http://127.0.0.1:5173`) and opens the dashboard in your browser.
+3. On the **Overview** page:
+   - Use **Demo Controls** (**Fail Payment** / **Recover Payment**) to trigger a real `503` outage on `payment-service` and watch the PASS/FAIL table, failure alert popup, dependency impact (`order-service`), incident history, and service uptime % update.
+   - Enter your `MONITORING_ADMIN_TOKEN` on **Monitoring**, **API Governance**, or **Anomalies and AI** when running manual admin operations (`Refresh` live probe, `Run scan now`, `Train Model`, `Detect Anomalies`).
+
+### Option 2: Basic Two-Process Launcher (`start_all.bat`)
+
+Double-click `start_all.bat` to start only the backend (`8000`) and frontend (`5173`) without the 3 demo microservices. Keep both windows open while using the app.
 
 ### Option 2: Docker
 

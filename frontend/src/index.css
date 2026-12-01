@@ -1,42 +1,42 @@
-/* ===== Kiro-Inspired Premium Dark Graphite Theme ===== */
+/* ===== Dark Navy Governance Theme ===== */
 :root {
   /* Core palette */
-  --bg-main: #15191F;
-  --bg-sidebar: #1D232B;
-  --bg-card: #252D38;
-  --bg-panel: #303B49;
-  
+  --bg-main: #0F172A;
+  --bg-sidebar: #131E33;
+  --bg-card: #1B273D;
+  --bg-panel: #24334D;
+
   /* Accent colors */
   --accent-blue: #4EA5FF;
-  --accent-teal: #35C6B0;
-  
-  /* Text colors */
-  --text-primary: #DCE5EF;
-  --text-secondary: #8D9AAA;
-  --text-muted: #6A788A;
+  --accent-teal: #2DD4BF;
+
+  /* Text colors (high-contrast dark-mode readability) */
+  --text-primary: #F1F5F9;
+  --text-secondary: #C2D0E0;
+  --text-muted: #98A7BA;
   --muted: var(--text-muted); /* Alias for compatibility */
-  
+
   /* UI colors */
-  --border-color: #394553;
-  --border-hover: #4A5767;
-  --border-subtle: #333E4D;
-  
+  --border-color: #31425E;
+  --border-hover: #465B7D;
+  --border-subtle: #2B3B54;
+
   /* Additional UI states */
-  --bg-active: rgba(78, 165, 255, 0.15);
+  --bg-active: rgba(78, 165, 255, 0.16);
   --bg-hover: rgba(78, 165, 255, 0.08);
   --bg-app: var(--bg-main);
-  
-  /* Status colors */
-  --status-success: #35C6B0;
-  --status-warning: #E5AD58;
-  --status-critical: #F07178;
+
+  /* Status colors: Green = pass, Amber = warning, Red = fail */
+  --status-success: #22C55E;
+  --status-warning: #F59E0B;
+  --status-critical: #EF4444;
   --status-info: #4EA5FF;
-  
+
   /* Surfaces */
-  --surface-success: rgba(53, 198, 176, 0.15);
-  --surface-warning: rgba(229, 173, 88, 0.15);
-  --surface-critical: rgba(240, 113, 120, 0.15);
-  --surface-info: rgba(78, 165, 255, 0.15);
+  --surface-success: rgba(34, 197, 94, 0.16);
+  --surface-warning: rgba(245, 158, 11, 0.16);
+  --surface-critical: rgba(239, 68, 68, 0.16);
+  --surface-info: rgba(78, 165, 255, 0.16);
   
   /* Interactive states */
   --interactive-hover: rgba(78, 165, 255, 0.1);
@@ -1199,7 +1199,9 @@ input:focus, select:focus, textarea:focus {
 /* ===== Responsive Design ===== */
 @media (max-width: 1200px) {
   .graph-layout,
-  .ai-layout {
+  .ai-layout,
+  .dependencies-layout,
+  .governance-summary-layout {
     grid-template-columns: 1fr;
   }
 }
@@ -1217,7 +1219,9 @@ input:focus, select:focus, textarea:focus {
     grid-template-columns: repeat(2, 1fr);
   }
   
-  .charts {
+  .charts,
+  .overview-primary-grid,
+  .gov-summary-cards {
     grid-template-columns: 1fr;
   }
 }
@@ -1416,14 +1420,27 @@ a:focus-visible {
   border-radius: 1px;
 }
 
-/* Page Intro Banners */
+/* Page Intro Banners & Uniform 5-Page Rhythm */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.page > .panel,
+.page > .cards,
+.page > .pipeline,
+.monitoring-setup {
+  margin-bottom: 0;
+}
+
 .monitoring-intro,
 .dependencies-intro,
 .governance-intro,
 .ai-intro {
   color: var(--text-secondary);
   font-size: 14px;
-  margin-bottom: 24px;
+  margin: 0;
   line-height: 1.5;
 }
 
@@ -2069,7 +2086,7 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 24px;
-  margin-top: 24px;
+  margin-top: 0;
 }
 
 .ml-panel {

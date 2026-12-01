@@ -440,7 +440,7 @@ export default function App() {
       return;
     }
     if (!monitorAdminToken) {
-      setMonitoringRunError("Enter the monitoring admin token on the Monitoring page before running endpoint checks.");
+      setMonitoringRunError("Enter MONITORING_ADMIN_TOKEN above before running endpoint checks.");
       return;
     }
     monitoringRunInFlight.current = true;
@@ -613,7 +613,7 @@ export default function App() {
   async function mlTrain() {
     if (mlTrainBusy || mlDetectBusy) return;
     if (!monitorAdminToken) {
-      setMlError("Enter the monitoring admin token on the Monitoring page before training or detecting.");
+      setMlError("Enter MONITORING_ADMIN_TOKEN above before training or detecting.");
       return;
     }
     setMlTrainBusy(true);
@@ -638,7 +638,7 @@ export default function App() {
   async function mlDetect() {
     if (mlTrainBusy || mlDetectBusy) return;
     if (!monitorAdminToken) {
-      setMlError("Enter the monitoring admin token on the Monitoring page before training or detecting.");
+      setMlError("Enter MONITORING_ADMIN_TOKEN above before training or detecting.");
       return;
     }
     setMlDetectBusy(true);

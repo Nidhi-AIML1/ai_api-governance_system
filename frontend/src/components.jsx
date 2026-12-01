@@ -2306,7 +2306,14 @@ export function GovernancePage({ status, report, scans, busy, error, token, onTo
               </div>
             ))}
           </div>
-          <button className="primary" disabled={busy} onClick={onScan}>{busy ? "Scanning..." : <><Play size={15} /> Run scan now</>}</button>
+          <button
+            className="primary"
+            disabled={busy || !token}
+            title={token ? "Run a manual governance scan now" : "Enter MONITORING_ADMIN_TOKEN above first"}
+            onClick={onScan}
+          >
+            {busy ? "Scanning..." : <><Play size={15} /> Run scan now</>}
+          </button>
         </Panel>
       </div>
 
@@ -2422,7 +2429,14 @@ export function GovernancePage({ status, report, scans, busy, error, token, onTo
         <span className="muted small">
           Security findings are risk signals found in the traffic logs. This is not a vulnerability scanner.
         </span>
-        <button className="small" disabled={busy} onClick={onRemoveSeed}>Remove demo data</button>
+        <button
+          className="small"
+          disabled={busy || !token}
+          title={token ? "Remove seeded demo catalog and architecture" : "Enter MONITORING_ADMIN_TOKEN above first"}
+          onClick={onRemoveSeed}
+        >
+          Remove demo data
+        </button>
       </div>
     </div>
   );
