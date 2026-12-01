@@ -381,10 +381,69 @@ function monitoringStatusLabel(outcome, statusCode) {
 }
 
 /* ================================================================== */
+/* Shared Admin Token input & Demo Controls                           */
+/* ================================================================== */
+export function AdminTokenBar({ token, onTokenChange, hint, action = null }) {
+  return (
+    <div className="monitoring-token-row">
+      <label className="monitoring-token">
+        Admin token (MONITORING_ADMIN_TOKEN)
+        <input
+          type="password"
+          autoComplete="off"
+          value={token}
+          onChange={(event) => onTokenChange(event.target.value)}
+          placeholder="Enter MONITORING_ADMIN_TOKEN"
+        />
+        {hint && <span className="muted small">{hint}</span>}
+      </label>
+      {action}
+    </div>
+  );
+}
+
+export function DemoControls({ onTrigger, busy, statusMessage, errorMessage }) {
+  return (
+    <Panel
+      title="Demo Controls"
+      desc="Trigger a real payment-service outage or recovery and immediately check monitoring impact."
+      right={<span className="badge Warning">Demo only</span>}
+      className="demo-controls-panel"
+    >
+      <div className="demo-controls-actions">
+        <button
+          type="button"
+          className="danger-btn"
+          disabled={busy}
+          onClick={() => onTrigger("fail")}
+        >
+          {busy === "fail" ? "Failing Payment..." : "Fail Payment"}
+        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={busy}
+          onClick={() => onTrigger("recover")}
+        >
+          {busy === "recover" ? "Recovering Payment..." : "Recover Payment"}
+        </button>
+        <span className="muted small">
+          Targets <code>http://127.0.0.1:8002/fail</code> &amp; <code>/recover</code> (Demo only)
+        </span>
+      </div>
+      {statusMessage && <div className="notice info" style={{ marginTop: 12 }}>{statusMessage}</div>}
+      {errorMessage && <div className="notice error" style={{ marginTop: 12 }}>{errorMessage}</div>}
+    </Panel>
+  );
+}
+
+/* ================================================================== */
 /* ML workflow panel (Train + Detect)                                 */
 /* ================================================================== */
 export function MlPanel({
   analysisStatus,
+  token,
+  onTokenChange,
   trainBusy,
   detectBusy,
   trainResult,
@@ -472,10 +531,11 @@ export function MlPanel({
         <div className="notice error ml-error">
           {mlError.includes("Too few feature windows") || mlError.includes("Need at least") ? (
             <>
-              <b>Not enough data to train.</b> The model needs at least 10 five-minute traffic windows
-              from runtime or ingested logs. Generate more traffic first (use <code>POST /demo/traffic</code>
-              or send real requests), then try again. Monitoring probe logs are excluded from ML training
-              because they are synthetic health checks, not genuine customer traffic.
+              <b>Not enough data to train:</b> {mlError}
+              {" "}
+              <span className="muted small">
+                (Only runtime + ingested logs are eligible; monitoring probes and simulated logs are excluded.)
+              </span>
             </>
           ) : mlError.includes("not been trained") || mlError.includes("train first") ? (
             <>
@@ -483,14 +543,19 @@ export function MlPanel({
             </>
           ) : mlError.includes("Insufficient data") || mlError.includes("insufficient_data") ? (
             <>
-              <b>Not enough data for detection.</b> The detection run failed because there are not enough
-              feature windows to analyze. Add more runtime or ingested traffic, then try again.
+              <b>Not enough data for detection.</b> {mlError}
             </>
           ) : (
             mlError
           )}
         </div>
       )}
+
+      <AdminTokenBar
+        token={token}
+        onTokenChange={onTokenChange}
+        hint="Required for Train Model and Detect Anomalies (stored in this browser session only)."
+      />
 
       <div className="ml-actions">
         <div className="ml-action-block">
@@ -1001,6 +1066,40 @@ export function MonitoringOverview({
               </div>
             );
           })}
+        </div>
+      )}
+      {summary?.endpoint_results?.length > 0 && (
+        <div className="table-wrap" style={{ marginTop: 18 }}>
+          <table>
+            <thead>
+              <tr>
+                <th>Service</th>
+                <th>Endpoint</th>
+                <th>Result</th>
+                <th>Status</th>
+                <th>Time</th>
+              </tr>
+            </thead>
+            <tbody>
+              {summary.endpoint_results.map((row) => {
+                const svcName = row.service_name || nameById[row.service_id] || `Service #${row.service_id}`;
+                const passed = row.outcome === "healthy";
+                return (
+                  <tr key={row.endpoint_id ?? `${row.service_id}-${row.endpoint}`}>
+                    <td><b>{svcName}</b></td>
+                    <td><span className="method">{row.method}</span> <code>{row.endpoint}</code></td>
+                    <td>
+                      <span className={"badge " + (passed ? "Healthy" : "Critical")}>
+                        {passed ? "PASS" : "FAIL"}
+                      </span>
+                    </td>
+                    <td>{monitoringStatusLabel(row.outcome, row.status_code)}</td>
+                    <td>{Math.round(row.response_time_ms)} ms · {fmtDateTime(row.timestamp)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
     </Panel>
@@ -1927,7 +2026,7 @@ function DriftGraph({ architecture, countByService }) {
   );
 }
 
-export function GovernancePage({ status, report, scans, busy, error, onScan, onSeed, onRemoveSeed }) {
+export function GovernancePage({ status, report, scans, busy, error, token, onTokenChange, onScan, onSeed, onRemoveSeed }) {
   const [cat, setCat] = useState("all");
   const [visible, setVisible] = useState(5);
   const [invVisible, setInvVisible] = useState(10);
@@ -1959,8 +2058,13 @@ export function GovernancePage({ status, report, scans, busy, error, onScan, onS
           <li><b>Documented architecture:</b> which service is allowed to call which.</li>
           <li><b>A little extra simulated traffic</b> with realistic problems: a broken endpoint, a login attack pattern and an unexpected caller.</li>
         </ul>
+        <AdminTokenBar
+          token={token}
+          onTokenChange={onTokenChange}
+          hint="Required to seed demo data or run a manual governance scan."
+        />
         {error && <div className="notice error">{error}</div>}
-        <button className="primary" disabled={busy} onClick={onSeed}>
+        <button className="primary" disabled={busy || !token} onClick={onSeed}>
           {busy ? "Setting up..." : <><Sparkles size={16} /> Set up demo data and run the first scan</>}
         </button>
       </Panel>
@@ -1971,6 +2075,11 @@ export function GovernancePage({ status, report, scans, busy, error, onScan, onS
   const highSeverityFindings = (s.by_severity.Critical || 0) + (s.by_severity.High || 0);
   return (
     <div className="governance-dashboard">
+      <AdminTokenBar
+        token={token}
+        onTokenChange={onTokenChange}
+        hint="Required for manual governance scans and demo data actions."
+      />
       {error && <div className="notice error">{error}</div>}
 
       <div className="governance-summary-layout">

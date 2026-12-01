@@ -4,6 +4,7 @@ import { api, fmtDate, isRealService, pickInterval } from "./api.js";
 import {
   AiPage,
   AnomaliesByService,
+  DemoControls,
   DependencyGraph,
   EndpointTable,
   Explain,
@@ -134,6 +135,11 @@ export default function App() {
   const [mlDetectionHistory, setMlDetectionHistory] = useState(null);
   const [mlHistoryLoading, setMlHistoryLoading] = useState(false);
   const [mlError, setMlError] = useState("");
+
+  // Demo controls state (Fail/Recover Payment)
+  const [demoBusy, setDemoBusy] = useState("");
+  const [demoStatus, setDemoStatus] = useState("");
+  const [demoError, setDemoError] = useState("");
 
   const monitoringHistoryRef = useRef(monitoringHistory);
   monitoringHistoryRef.current = monitoringHistory;
@@ -350,12 +356,62 @@ export default function App() {
   }, []);
 
   // ---------------------------------------------------------------------------
-  // Refresh Analytics: reload all analytics without touching monitoring.
-  // Does not require a monitoring admin token.
+  // Refresh: runs a live /monitoring/run check first (when token is available),
+  // then reloads all analytics and dashboard data.
   // ---------------------------------------------------------------------------
-  function refreshAnalytics() {
-    if (refreshInFlight.current) return;
+  async function refreshAll() {
+    if (refreshInFlight.current || monitoringRunInFlight.current) return;
+    monitoringRunInFlight.current = true;
+    setRefreshing(true);
+    setMonitoringRunError("");
+    if (monitorAdminToken) {
+      setMonitoringRunState("running");
+      try {
+        const cycle = await api("/monitoring/run", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${monitorAdminToken}` },
+        });
+        setMonitoring(cycle);
+        setMonitoringRunState(getMonitoringCycleState(cycle));
+      } catch (error) {
+        setMonitoringRunError(
+          `Monitoring check failed (${error.message}). Showing reloaded dashboard data.`
+        );
+        setMonitoringRunState(getMonitoringCycleState(monitoring));
+      }
+    } else {
+      setMonitoringRunError(
+        "Enter MONITORING_ADMIN_TOKEN to run a live probe on Refresh; reloaded saved data."
+      );
+    }
+    monitoringRunInFlight.current = false;
     setRefreshKey((key) => key + 1);
+  }
+
+  async function triggerPaymentDemo(action) {
+    if (demoBusy || monitoringRunInFlight.current) return;
+    setDemoBusy(action);
+    setDemoStatus("");
+    setDemoError("");
+    try {
+      const res = await fetch(`http://127.0.0.1:8002/${action}`, { method: "POST" });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      setDemoStatus(
+        action === "fail"
+          ? `payment-service set to FAILED (${data.reason || "simulated outage"}).`
+          : "payment-service set to HEALTHY (recovered)."
+      );
+      await refreshAll();
+    } catch (error) {
+      setDemoError(
+        `Could not call payment-service /${action} (${error.message}). Ensure demo_services.py is running on port 8002.`
+      );
+    } finally {
+      setDemoBusy("");
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -736,9 +792,9 @@ export default function App() {
             )}
             <button
               className="primary"
-              disabled={anyBusy}
-              title="Reload persisted analytics and dashboard data without running monitoring or ML"
-              onClick={refreshAnalytics}
+              disabled={anyBusy || Boolean(demoBusy)}
+              title="Run live endpoint checks (/monitoring/run) and reload all dashboard data"
+              onClick={refreshAll}
             >
               <RefreshCw
                 size={16}
@@ -774,6 +830,12 @@ export default function App() {
             />
 
             <StatCards summary={summary} serviceCount={realHealth.length} anomalyCount={realAnomalies.length} />
+            <DemoControls
+              onTrigger={triggerPaymentDemo}
+              busy={demoBusy}
+              statusMessage={demoStatus}
+              errorMessage={demoError}
+            />
             <MonitoringOverview
               summary={monitoring}
               cycleState={monitoringRunState}
@@ -857,6 +919,8 @@ export default function App() {
               scans={govScans}
               busy={govBusy}
               error={govError}
+              token={monitorAdminToken}
+              onTokenChange={updateMonitorAdminToken}
               onScan={runScan}
               onSeed={seedDemo}
               onRemoveSeed={removeDemo}
@@ -869,6 +933,8 @@ export default function App() {
             <p className="ai-intro">Review unusual five-minute traffic windows and their recommendations.</p>
             <MlPanel
               analysisStatus={analysisStatus}
+              token={monitorAdminToken}
+              onTokenChange={updateMonitorAdminToken}
               trainBusy={mlTrainBusy}
               detectBusy={mlDetectBusy}
               trainResult={mlTrainResult}

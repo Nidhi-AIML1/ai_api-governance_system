@@ -154,6 +154,8 @@ def train(
             "contamination": info["contamination"],
             "trained_at": info["trained_at"],
         }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Training failed: {e}")
 

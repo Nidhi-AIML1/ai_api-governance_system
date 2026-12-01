@@ -414,6 +414,25 @@ button.outline:hover:not(:disabled) {
   background: var(--interactive-hover);
 }
 
+button.danger-btn {
+  background: var(--surface-critical);
+  border-color: var(--status-critical);
+  color: var(--status-critical);
+}
+
+button.danger-btn:hover:not(:disabled) {
+  background: rgba(240, 113, 120, 0.25);
+  border-color: var(--status-critical);
+  color: #fff;
+}
+
+.demo-controls-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
 /* ===== Cards ===== */
 .card {
   background: var(--bg-card);

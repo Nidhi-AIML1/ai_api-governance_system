@@ -203,7 +203,9 @@ def train_and_save_model(
 
         features_df = build_features_from_db(db)
         if len(features_df) < 10:
-            raise ValueError(f"Too few feature windows to train ({len(features_df)}). Need at least 10.")
+            raise ValueError(
+                f"Too few feature windows ({len(features_df)}/10 windows, thoda aur traffic chahiye)"
+            )
 
         eligible_records = _count_eligible_records(db)
         scaler = ServiceAwareScaler()
@@ -231,6 +233,17 @@ def train_and_save_model(
             "trained_at": now_iso,
             "artifact_version": artifact_version,
         }
+
+        existing_artifacts = [p for p in (MODEL_PATH, SCALER_PATH, INFO_PATH) if os.path.exists(p)]
+        if existing_artifacts:
+            backup_dir = os.path.join(
+                MODELS_DIR,
+                "backups",
+                datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6],
+            )
+            os.makedirs(backup_dir, exist_ok=True)
+            for src in existing_artifacts:
+                shutil.copy2(src, os.path.join(backup_dir, os.path.basename(src)))
 
         temp_dir = tempfile.mkdtemp(prefix="ml-artifacts-", dir=MODELS_DIR)
         try:

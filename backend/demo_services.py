@@ -17,7 +17,13 @@ from typing import Optional
 import httpx
 import uvicorn
 from fastapi import Body, FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+
+DEMO_ALLOWED_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
 
 ORDER_PORT = int(os.environ.get("ORDER_SERVICE_PORT", "8001"))
 PAYMENT_PORT = int(os.environ.get("PAYMENT_SERVICE_PORT", "8002"))
@@ -58,11 +64,13 @@ async def _emit_telemetry(
     """Best-effort async telemetry to Governance Engine; never breaks demo services if engine is down."""
     token = os.environ.get("API_LOG_INGEST_TOKEN", "").strip()
     if not token:
+        print(f"[TELEMETRY SKIP] API_LOG_INGEST_TOKEN missing for {service_name} {endpoint}", flush=True)
         return
     try:
-        async with httpx.AsyncClient(timeout=1.5) as client:
+        async with httpx.AsyncClient(timeout=2.0) as client:
             service_id = await _resolve_service_id(client, service_name)
             if service_id is None:
+                print(f"[TELEMETRY WARN] Service not registered: {service_name}", flush=True)
                 return
             caller_id = (
                 await _resolve_service_id(client, caller_service_name)
@@ -78,13 +86,19 @@ async def _emit_telemetry(
                 "response_time_ms": round(max(response_time_ms, 0.1), 2),
                 "trace_id": trace_id,
             }
-            await client.post(
+            resp = await client.post(
                 f"{GOVERNANCE_URL}/logs",
                 json=payload,
                 headers={"Authorization": f"Bearer {token}"},
             )
-    except Exception:
+            if resp.status_code >= 300:
+                print(
+                    f"[TELEMETRY ERROR] POST /logs failed ({resp.status_code}): {resp.text}",
+                    flush=True,
+                )
+    except Exception as exc:
         # Engine band ho tab bhi demo services chalti rahein
+        print(f"[TELEMETRY ERROR] {service_name} {endpoint}: {exc}", flush=True)
         return
 
 
@@ -126,10 +140,21 @@ class PayRequest(BaseModel):
     amount: float = 499.0
 
 
+def _attach_demo_cors(target_app: FastAPI) -> None:
+    target_app.add_middleware(
+        CORSMiddleware,
+        allow_origins=DEMO_ALLOWED_ORIGINS,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+
 # ---------------------------------------------------------------------------
 # 1. Inventory Service (8003)
 # ---------------------------------------------------------------------------
 inventory_app = FastAPI(title="Inventory Service", version="1.0.0")
+_attach_demo_cors(inventory_app)
 
 
 @inventory_app.get("/health")
@@ -171,6 +196,7 @@ async def reserve_inventory(
 # 2. Payment Service (8002)
 # ---------------------------------------------------------------------------
 payment_app = FastAPI(title="Payment Service", version="1.0.0")
+_attach_demo_cors(payment_app)
 _payment_state = {"failed": False, "reason": None}
 
 
@@ -266,6 +292,7 @@ async def process_payment(
 # 3. Order Service (8001)
 # ---------------------------------------------------------------------------
 order_app = FastAPI(title="Order Service", version="1.0.0")
+_attach_demo_cors(order_app)
 
 
 @order_app.get("/health")
@@ -363,6 +390,32 @@ async def create_order(
     }
 
 
+DEMO_TRAFFIC_INTERVAL_SECONDS = max(
+    2.0, float(os.environ.get("DEMO_TRAFFIC_INTERVAL_SECONDS", "10"))
+)
+
+
+async def _auto_order_traffic() -> None:
+    """Send one real POST /order call every 10s so demo telemetry keeps flowing."""
+    await asyncio.sleep(2.5)
+    async with httpx.AsyncClient(timeout=6.0) as client:
+        while True:
+            try:
+                resp = await client.post(
+                    f"http://127.0.0.1:{ORDER_PORT}/order",
+                    json={"item_id": "demo-traffic-item", "quantity": 1, "amount": 499.0},
+                )
+                print(
+                    f"[DEMO TRAFFIC] POST /order -> HTTP {resp.status_code}",
+                    flush=True,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                print(f"[DEMO TRAFFIC ERROR] {exc}", flush=True)
+            await asyncio.sleep(DEMO_TRAFFIC_INTERVAL_SECONDS)
+
+
 async def _serve_all() -> None:
     servers = [
         uvicorn.Server(
@@ -379,10 +432,19 @@ async def _serve_all() -> None:
         f"Starting demo services:\n"
         f"  - order-service     -> http://127.0.0.1:{ORDER_PORT}\n"
         f"  - payment-service   -> http://127.0.0.1:{PAYMENT_PORT}\n"
-        f"  - inventory-service -> http://127.0.0.1:{INVENTORY_PORT}",
+        f"  - inventory-service -> http://127.0.0.1:{INVENTORY_PORT}\n"
+        f"  - auto demo traffic -> every {DEMO_TRAFFIC_INTERVAL_SECONDS:.0f}s POST /order",
         flush=True,
     )
-    await asyncio.gather(*(server.serve() for server in servers))
+    auto_task = None
+    if os.environ.get("DEMO_AUTO_TRAFFIC", "1") != "0":
+        auto_task = asyncio.create_task(_auto_order_traffic())
+    try:
+        await asyncio.gather(*(server.serve() for server in servers))
+    finally:
+        if auto_task is not None:
+            auto_task.cancel()
+            await asyncio.gather(auto_task, return_exceptions=True)
 
 
 if __name__ == "__main__":
