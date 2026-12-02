@@ -19,7 +19,7 @@
 
   /* UI colors */
   --border-color: #3A2F28;
-  --border-hover: #54453B;
+  --border-hover: #8B5CF6;
   --border-subtle: #2F251F;
 
   /* Additional UI states */
@@ -33,9 +33,8 @@
   --status-critical: #E5484D;
   --status-info: #8B5CF6;
 
-  /* Surfaces */
+  /* Surfaces (no amber background/glow) */
   --surface-success: rgba(76, 175, 122, 0.12);
-  --surface-warning: rgba(217, 146, 46, 0.12);
   --surface-critical: rgba(229, 72, 77, 0.12);
   --surface-info: rgba(139, 92, 246, 0.12);
 
@@ -47,14 +46,13 @@
   /* Chart colors */
   --chart-blue: #8B5CF6;
   --chart-teal: #4CAF7A;
-  --chart-amber: #D9922E;
   --chart-coral: #E5484D;
   --chart-muted: #A89A8A;
 
-  /* Shadows (flat crisp borders, no glows) */
+  /* Shadows (flat crisp 1px borders only, zero glow) */
   --shadow-sm: none;
   --shadow-md: none;
-  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-lg: none;
 
   color-scheme: dark;
 }
@@ -221,7 +219,7 @@ p {
   background: var(--bg-card);
   color: var(--text-primary);
   border-color: transparent;
-  border-left-color: var(--border-hover);
+  border-left-color: var(--accent-purple);
 }
 
 .nav-item.active {
@@ -958,7 +956,7 @@ input, select, textarea {
 
 input:focus, select:focus, textarea:focus {
   outline: none;
-  border-color: var(--accent-blue);
+  border-color: var(--accent-purple);
   box-shadow: none;
 }
 
@@ -978,7 +976,7 @@ input:focus, select:focus, textarea:focus {
 
 .notice.info {
   background: var(--surface-info);
-  color: var(--accent-blue);
+  color: var(--accent-purple);
   border: 1px solid rgba(139, 92, 246, 0.35);
 }
 
@@ -1453,7 +1451,7 @@ button:focus-visible,
 select:focus-visible,
 input:focus-visible,
 a:focus-visible {
-  outline: 2px solid var(--accent-blue);
+  outline: 1px solid var(--accent-purple);
   outline-offset: 2px;
 }
 
@@ -1786,6 +1784,7 @@ a:focus-visible {
 
 .clickable.selected {
   background: var(--interactive-active) !important;
+  box-shadow: inset 3px 0 0 var(--accent-purple);
 }
 
 /* ===== Dependencies Page Polish ===== */
@@ -1864,8 +1863,8 @@ a:focus-visible {
 
 .chip-btn:hover {
   background: var(--interactive-hover);
-  border-color: var(--accent-blue);
-  color: var(--accent-blue);
+  border-color: var(--accent-purple);
+  color: var(--accent-purple);
 }
 
 .blast {
@@ -2048,8 +2047,8 @@ a:focus-visible {
 
 .cat-tile.active {
   background: var(--interactive-active);
-  border-color: var(--accent-blue);
-  color: var(--accent-blue);
+  border-color: var(--accent-purple);
+  color: var(--accent-purple);
   box-shadow: none;
 }
 
@@ -2275,7 +2274,7 @@ a:focus-visible {
 }
 
 .ai-detection-card {
-  border-left: 4px solid var(--accent-blue);
+  border-left: 4px solid var(--accent-purple);
 }
 
 .ai-toolbar {
@@ -2351,8 +2350,8 @@ a:focus-visible {
 }
 
 .ai-anomaly.expanded {
-  border-color: var(--accent-blue);
-  box-shadow: var(--shadow-md);
+  border-color: var(--accent-purple);
+  box-shadow: none;
 }
 
 .ai-anomaly-summary {
