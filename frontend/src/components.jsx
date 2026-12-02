@@ -207,15 +207,9 @@ export function Pipeline({ steps }) {
   );
 }
 
-export function StatCards({ summary, serviceCount, anomalyCount }) {
+export function StatCards({ summary, serviceCount }) {
   return (
     <div className="cards overview-kpis">
-      <div className="card stat">
-        <div className="label">Services</div>
-        <div className="value"><CountUp value={serviceCount} /></div>
-        <div className="hint">monitored</div>
-        <Boxes className="stat-ico" size={46} />
-      </div>
       <div className="card stat">
         <div className="label">Total requests</div>
         <div className="value"><CountUp value={summary ? summary.total_requests : null} /></div>
@@ -231,9 +225,132 @@ export function StatCards({ summary, serviceCount, anomalyCount }) {
         <AlertTriangle className="stat-ico" size={46} />
       </div>
       <div className="card stat">
-        <div className="label">Anomalies found</div>
+        <div className="label">Services</div>
+        <div className="value"><CountUp value={serviceCount} /></div>
+        <div className="hint">registered</div>
+        <Boxes className="stat-ico" size={46} />
+      </div>
+      <div className="card stat">
+        <div className="label">Avg response</div>
+        <div className="value">
+          <CountUp
+            value={summary ? summary.overall_avg_response_time_ms : null}
+            format={(x) => `${Math.round(x)} ms`}
+          />
+        </div>
+        <div className="hint">overall latency</div>
+        <Gauge className="stat-ico" size={46} />
+      </div>
+    </div>
+  );
+}
+
+export function OverviewStatusBanner({
+  summary,
+  cycleState,
+  cycleError,
+  services = [],
+  graph = { nodes: [], edges: [] },
+}) {
+  const nameById = Object.fromEntries([
+    ...(graph?.nodes || []).map((n) => [n.id, n.name]),
+    ...(services || []).map((s) => [s.id, s.name]),
+  ]);
+  const results = summary?.endpoint_results || [];
+  const failed = results.filter((row) => row.outcome !== "healthy");
+  const checked = summary?.apis_checked ?? 0;
+  const healthy = summary?.healthy_apis ?? 0;
+  const hasChecks = checked > 0;
+  const allHealthy = hasChecks && failed.length === 0 && (summary?.failed_apis ?? 0) === 0;
+
+  const tone = failed.length > 0 ? "critical" : allHealthy ? "healthy" : "warning";
+
+  return (
+    <div className={`overview-status-banner ${tone}`} role="status">
+      <div className="overview-banner-head">
+        <div className="overview-banner-title">
+          {failed.length > 0 ? (
+            <AlertTriangle size={24} />
+          ) : (
+            <ShieldCheck size={24} />
+          )}
+          <div>
+            <h2>
+              {failed.length > 0
+                ? `${failed.length} API ${failed.length === 1 ? "service" : "services"} failing`
+                : allHealthy
+                  ? `All APIs healthy (${healthy}/${checked})`
+                  : `Monitoring status: ${monitoringCycleLabel(cycleState, summary)}`}
+            </h2>
+            <p className="overview-banner-sub">
+              {hasChecks
+                ? `Last checked ${fmtDateTime(summary?.last_cycle_timestamp)} · Avg ${Math.round(summary?.average_response_time_ms || 0)} ms`
+                : (summary?.configuration_message || "Run a monitoring cycle to probe configured endpoints.")}
+              {cycleState === "running" && " · Cycle running..."}
+            </p>
+          </div>
+        </div>
+        <span className={"badge " + (failed.length > 0 ? "Critical" : allHealthy ? "Healthy" : "Warning")}>
+          {failed.length > 0 ? "FAIL" : allHealthy ? "PASS" : "PENDING"}
+        </span>
+      </div>
+
+      {failed.length > 0 && (
+        <div className="overview-banner-failures">
+          {failed.map((row) => {
+            const svcName = row.service_name || nameById[row.service_id] || `Service #${row.service_id}`;
+            const statusText = monitoringStatusLabel(row.outcome, row.status_code);
+            const callers = findUpstreamCallers(row.service_id, graph?.edges || [], nameById);
+            return (
+              <div className="overview-banner-failure-row" key={row.endpoint_id ?? `${row.service_id}-${row.endpoint}`}>
+                <b>
+                  {svcName} fail hai ({statusText}) · {row.method} {row.endpoint} · {Math.round(row.response_time_ms)} ms
+                </b>
+                <span>
+                  {callers.length > 0
+                    ? `Affected services: ${callers.join(", ")}`
+                    : "Affected services: none observed in dependency graph"}
+                  {row.error_detail ? ` · ${row.error_detail}` : ""}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {cycleError && <div className="overview-banner-error">{cycleError}</div>}
+    </div>
+  );
+}
+
+export function OverviewApiKpis({ summary, anomalyCount }) {
+  const totalApis = summary?.apis_checked ?? 0;
+  const passedApis = summary?.healthy_apis ?? 0;
+  const failedApis = summary?.failed_apis ?? 0;
+  return (
+    <div className="cards overview-api-kpis">
+      <div className="card stat kpi-total">
+        <div className="label">Total APIs</div>
+        <div className="value"><CountUp value={totalApis} /></div>
+        <div className="hint">monitored endpoints</div>
+        <Activity className="stat-ico" size={46} />
+      </div>
+      <div className="card stat kpi-pass">
+        <div className="label">Passed</div>
+        <div className="value text-pass"><CountUp value={passedApis} /></div>
+        <div className="hint">healthy checks</div>
+        <ShieldCheck className="stat-ico" size={46} />
+      </div>
+      <div className="card stat kpi-fail">
+        <div className="label">Failed</div>
+        <div className="value text-fail"><CountUp value={failedApis} /></div>
+        <div className="hint">outages or errors</div>
+        <ServerCrash className="stat-ico" size={46} />
+      </div>
+      <div className="card stat kpi-anomalies">
+        <div className="label">Anomalies</div>
         <div className="value"><CountUp value={anomalyCount} /></div>
-        <div className="hint">by the ML model</div>
+        <div className="hint">detected by ML</div>
         <ScanSearch className="stat-ico" size={46} />
       </div>
     </div>
@@ -508,36 +625,34 @@ export function AdminTokenBar({ token, onTokenChange, hint, action = null }) {
 
 export function DemoControls({ onTrigger, busy, statusMessage, errorMessage }) {
   return (
-    <Panel
-      title="Demo Controls"
-      desc="Trigger a real payment-service outage or recovery and immediately check monitoring impact."
-      right={<span className="badge Warning">Demo only</span>}
-      className="demo-controls-panel"
-    >
-      <div className="demo-controls-actions">
-        <button
-          type="button"
-          className="danger-btn"
-          disabled={busy}
-          onClick={() => onTrigger("fail")}
-        >
-          {busy === "fail" ? "Failing Payment..." : "Fail Payment"}
-        </button>
-        <button
-          type="button"
-          className="primary"
-          disabled={busy}
-          onClick={() => onTrigger("recover")}
-        >
-          {busy === "recover" ? "Recovering Payment..." : "Recover Payment"}
-        </button>
-        <span className="muted small">
-          Targets <code>http://127.0.0.1:8002/fail</code> &amp; <code>/recover</code> (Demo only)
-        </span>
+    <div className="demo-controls-compact">
+      <div className="demo-controls-compact-row">
+        <div className="demo-controls-compact-label">
+          <b>Demo Controls</b>
+          <span className="badge Warning">Demo only</span>
+        </div>
+        <div className="demo-controls-actions">
+          <button
+            type="button"
+            className="small danger-btn"
+            disabled={busy}
+            onClick={() => onTrigger("fail")}
+          >
+            {busy === "fail" ? "Failing..." : "Fail Payment"}
+          </button>
+          <button
+            type="button"
+            className="small primary"
+            disabled={busy}
+            onClick={() => onTrigger("recover")}
+          >
+            {busy === "recover" ? "Recovering..." : "Recover Payment"}
+          </button>
+        </div>
       </div>
-      {statusMessage && <div className="notice info" style={{ marginTop: 12 }}>{statusMessage}</div>}
-      {errorMessage && <div className="notice error" style={{ marginTop: 12 }}>{errorMessage}</div>}
-    </Panel>
+      {statusMessage && <div className="notice info small" style={{ marginTop: 10, marginBottom: 0 }}>{statusMessage}</div>}
+      {errorMessage && <div className="notice error small" style={{ marginTop: 10, marginBottom: 0 }}>{errorMessage}</div>}
+    </div>
   );
 }
 
@@ -1194,8 +1309,6 @@ export function FailureAlertPopup({
 
 export function MonitoringOverview({
   summary,
-  cycleState,
-  cycleError,
   services = [],
   graph = { nodes: [], edges: [] },
   uptime = [],
@@ -1205,54 +1318,21 @@ export function MonitoringOverview({
     ...(services || []).map((s) => [s.id, s.name]),
   ]);
   const uptimeById = Object.fromEntries((uptime || []).map((u) => [u.service_id, u]));
+  const results = summary?.endpoint_results || [];
   return (
     <Panel
-      title="Latest real endpoint monitoring cycle"
-      desc="These counts include only explicitly configured endpoint checks, not simulated or legacy traffic."
+      title="Monitored API status"
+      desc={
+        summary?.last_cycle_timestamp
+          ? `Last checked: ${fmtDateTime(summary.last_cycle_timestamp)} · ${num(summary?.apis_checked)} endpoints`
+          : "Live PASS/FAIL status of each configured endpoint."
+      }
       className="monitoring-overview"
     >
-      <div className={`notice ${cycleState === "incomplete" ? "error" : "info"}`}>
-        <strong>Monitoring cycle: {monitoringCycleLabel(cycleState, summary)}</strong>
-        {cycleState === "running" && (
-          <div>The cycle is running. Previously saved results remain visible until it completes.</div>
-        )}
-        {cycleError && <div>{cycleError}</div>}
-      </div>
-      {summary?.configuration_message && <div className="notice info">{summary.configuration_message}</div>}
-      <div className="monitoring-cycle-stats">
-        <div><span>APIs checked</span><b>{num(summary?.apis_checked)}</b></div>
-        <div><span>Healthy</span><b>{num(summary?.healthy_apis)}</b></div>
-        <div><span>Failed</span><b>{num(summary?.failed_apis)}</b></div>
-        <div><span>Timeouts</span><b>{num(summary?.timeout_apis)}</b></div>
-        <div><span>HTTP 4xx / 5xx</span><b>{num(summary?.http_4xx_errors)} / {num(summary?.http_5xx_errors)}</b></div>
-        <div><span>Average response</span><b>{Math.round(summary?.average_response_time_ms || 0)} ms</b></div>
-        <div><span>Last cycle</span><b>{fmtDateTime(summary?.last_cycle_timestamp)}</b></div>
-      </div>
-      {summary?.endpoint_results?.some((row) => row.outcome !== "healthy") && (
-        <div className="monitoring-failure-list">
-          {summary.endpoint_results.filter((row) => row.outcome !== "healthy").map((row) => {
-            const svcName = row.service_name || nameById[row.service_id] || `Service #${row.service_id}`;
-            const statusText = monitoringStatusLabel(row.outcome, row.status_code);
-            const callers = findUpstreamCallers(row.service_id, graph?.edges || [], nameById);
-            return (
-              <div key={row.endpoint_id}>
-                <b>
-                  {svcName} fail hai ({statusText}) · {row.method} {row.endpoint} · {Math.round(row.response_time_ms)} ms
-                </b>
-                <span>
-                  {callers.length > 0
-                    ? `${callers.join(", ")} par asar pad sakta hai`
-                    : "Koi upstream caller dependency abhi observed nahi hai"}
-                  {" · "}
-                  {row.error_detail || "No error details"} · {fmtDateTime(row.timestamp)}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {summary?.endpoint_results?.length > 0 && (
-        <div className="table-wrap" style={{ marginTop: 18 }}>
+      {results.length === 0 ? (
+        <div className="empty">No endpoint monitoring results yet.</div>
+      ) : (
+        <div className="table-wrap">
           <table>
             <thead>
               <tr>
@@ -1265,7 +1345,7 @@ export function MonitoringOverview({
               </tr>
             </thead>
             <tbody>
-              {summary.endpoint_results.map((row) => {
+              {results.map((row) => {
                 const svcName = row.service_name || nameById[row.service_id] || `Service #${row.service_id}`;
                 const passed = row.outcome === "healthy";
                 const svcUptime = uptimeById[row.service_id];

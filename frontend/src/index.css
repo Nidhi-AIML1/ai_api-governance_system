@@ -653,6 +653,121 @@ button.danger-btn:hover:not(:disabled) {
 .stat:nth-child(3)::before { background: var(--status-warning); }
 .stat:nth-child(4)::before { background: var(--status-critical); }
 
+.stat.kpi-pass::before { background: var(--status-success); }
+.stat.kpi-fail::before { background: var(--status-critical); }
+.stat.kpi-anomalies::before { background: var(--status-warning); }
+
+.text-pass { color: var(--status-success) !important; }
+.text-fail { color: var(--status-critical) !important; }
+
+/* ===== Overview Status Banner ===== */
+.overview-status-banner {
+  border-radius: 16px;
+  padding: 20px 24px;
+  border: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.overview-status-banner.healthy {
+  background: var(--surface-success);
+  border-color: var(--status-success);
+}
+
+.overview-status-banner.critical {
+  background: var(--surface-critical);
+  border-color: var(--status-critical);
+}
+
+.overview-status-banner.warning {
+  background: var(--surface-warning);
+  border-color: var(--status-warning);
+}
+
+.overview-banner-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.overview-banner-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.overview-status-banner.healthy .overview-banner-title svg { color: var(--status-success); }
+.overview-status-banner.critical .overview-banner-title svg { color: var(--status-critical); }
+.overview-status-banner.warning .overview-banner-title svg { color: var(--status-warning); }
+
+.overview-banner-title h2 {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.overview-banner-sub {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.overview-banner-failures {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.overview-banner-failure-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  background: rgba(15, 23, 42, 0.45);
+  border-left: 3px solid var(--status-critical);
+  border-radius: 8px;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.overview-banner-failure-row span {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.overview-banner-error {
+  font-size: 13px;
+  color: var(--status-warning);
+}
+
+/* ===== Compact Demo Controls ===== */
+.demo-controls-compact {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  padding: 14px 20px;
+}
+
+.demo-controls-compact-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.demo-controls-compact-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
 .stat .label {
   font-size: 12px;
   font-weight: 700;

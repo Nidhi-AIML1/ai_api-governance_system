@@ -19,7 +19,8 @@ import {
   MonitoringOverview,
   MonitoringPanel,
   NAV,
-  Pipeline,
+  OverviewApiKpis,
+  OverviewStatusBanner,
   Sidebar,
   ResponseTimeSummary,
   StatCards,
@@ -837,32 +838,32 @@ export default function App() {
 
         {page === "overview" && (
           <div className="page overview-page">
-            <Pipeline
-              steps={[
-                { icon: Inbox, tag: "Collect", title: "Logs collected", value: summary ? summary.total_requests : null, unit: "calls", color: "var(--chart-blue)" },
-                { icon: BarChart3, tag: "Monitor", title: "Services monitored", value: realHealth.length, unit: "services", color: "var(--chart-teal)" },
-                { icon: Network, tag: "Map", title: "Links mapped", value: graphData.edges.length, unit: "links", color: "var(--chart-amber)" },
-                { icon: Brain, tag: "Detect", title: "Anomalies detected", value: realAnomalies.length, unit: "by ML", color: "var(--chart-coral)" },
-                { icon: Sparkles, tag: "Advise", title: "AI advice", value: recCount, unit: "generated", color: "var(--accent-blue)" },
-                { icon: Scale, tag: "Govern", title: "Governance issues", value: govReport && govReport.scan ? govReport.scan.summary.total_findings : null, unit: "found", color: "var(--accent-teal)" },
-              ]}
+            <OverviewStatusBanner
+              summary={monitoring}
+              cycleState={monitoringRunState}
+              cycleError={monitoringRunError}
+              services={services}
+              graph={graphData}
             />
 
-            <StatCards summary={summary} serviceCount={realHealth.length} anomalyCount={realAnomalies.length} />
+            <OverviewApiKpis summary={monitoring} anomalyCount={realAnomalies.length} />
+
+            <MonitoringOverview
+              summary={monitoring}
+              services={services}
+              graph={graphData}
+              uptime={monitoringUptime}
+            />
+
             <DemoControls
               onTrigger={triggerPaymentDemo}
               busy={demoBusy}
               statusMessage={demoStatus}
               errorMessage={demoError}
             />
-            <MonitoringOverview
-              summary={monitoring}
-              cycleState={monitoringRunState}
-              cycleError={monitoringRunError}
-              services={services}
-              graph={graphData}
-              uptime={monitoringUptime}
-            />
+
+            <StatCards summary={summary} serviceCount={realHealth.length} />
+
             <IncidentHistoryPanel incidents={monitoringIncidents} limit={10} title="Recent Incident History" />
 
             <div className="overview-primary-grid">
@@ -870,16 +871,10 @@ export default function App() {
               <HealthDonut rows={realHealth} compact />
             </div>
 
-            <details className="overview-details">
-              <summary>View detailed analytics</summary>
-              <div className="overview-detail-content">
-                <ResponseTimeSummary summary={summary} />
-                <div className="overview-detail-grid">
-                  <AnomaliesByService counts={anomalyCounts} />
-                  <TopAnomalies items={realAnomalies.slice(0, 5)} recs={recs} onOpen={openAnomaly} />
-                </div>
-              </div>
-            </details>
+            <div className="overview-detail-grid">
+              <AnomaliesByService counts={anomalyCounts} />
+              <TopAnomalies items={realAnomalies.slice(0, 5)} recs={recs} onOpen={openAnomaly} />
+            </div>
           </div>
         )}
 
