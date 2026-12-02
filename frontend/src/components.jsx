@@ -15,36 +15,28 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import {
-  Activity, AlertTriangle, Archive, BarChart3, Bot, Boxes, Brain, FileQuestion, FileText, Gauge, Globe,
-  ChevronLeft, ChevronRight, Inbox, LayoutDashboard, Lightbulb, ListChecks, Lock, Network, Play, ScanSearch, Scale, Search,
-  Send, ServerCrash, ShieldCheck, Sparkles, Wrench, X,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { fmtAxis, fmtDateTime, num, parseUtc, pct } from "./api.js";
 
-// ---- Yahan apna naam aur logo badlo (sirf ye 4 lines) ----
 const APP_NAME = "Governance Engine";
-const APP_TAGLINE = "API and microservice monitoring";
-const MADE_BY = "Python FastAPI, scikit-learn, React";
-const LOGO_IMAGE = ""; // jaise "/logo.png" (file frontend/public folder mein rakho). Khali chhodo to shield icon dikhega
+const APP_TAGLINE = "API monitoring";
 
 const STATUS_COLORS = {
-  Healthy: { fill: "var(--surface-success)", stroke: "var(--status-success)" },
-  Warning: { fill: "var(--surface-warning)", stroke: "var(--status-warning)" },
-  Critical: { fill: "var(--surface-critical)", stroke: "var(--status-critical)" },
+  Healthy: { fill: "var(--bg-card)", stroke: "var(--status-success)" },
+  Warning: { fill: "var(--bg-card)", stroke: "var(--status-warning)" },
+  Critical: { fill: "var(--bg-card)", stroke: "var(--status-critical)" },
   Unknown: { fill: "var(--bg-panel)", stroke: "var(--text-secondary)" },
 };
 const PALETTE = [
-  "var(--chart-blue)", "var(--chart-teal)", "var(--chart-amber)", "var(--accent-blue)",
-  "var(--accent-teal)", "var(--chart-coral)",
+  "#8B5CF6", "#4CAF7A", "#D9922E", "#E5484D", "#CBBFAE", "#A78BFA",
 ];
 const CHART_TOOLTIP_STYLE = {
-  borderRadius: 10,
-  border: "1px solid var(--border-subtle)",
+  borderRadius: 4,
+  border: "1px solid var(--border-color)",
   background: "var(--bg-card)",
   color: "var(--text-primary)",
 };
-const CHART_TICK = { fontSize: 11, fill: "var(--text-secondary)" };
+const CHART_TICK = { fontSize: 11, fill: "var(--text-muted)", fontFamily: "JetBrains Mono, monospace" };
 
 /* ================================================================== */
 /* Chhote helpers                                                      */
@@ -93,9 +85,7 @@ function CountUp({ value, format }) {
 export function Explain({ title = "What am I looking at?", children }) {
   return (
     <details className="explain" open>
-      <summary>
-        <span className="bulb"><Lightbulb size={17} /></span> {title}
-      </summary>
+      <summary>{title}</summary>
       <div className="explain-body">{children}</div>
     </details>
   );
@@ -122,11 +112,11 @@ function Panel({ title, desc, right, children, className = "" }) {
 /* Sidebar (left menu)                                                 */
 /* ================================================================== */
 export const NAV = [
-  { key: "overview", icon: LayoutDashboard, label: "Overview" },
-  { key: "monitoring", icon: Activity, label: "Monitoring" },
-  { key: "graph", icon: Network, label: "Dependencies" },
-  { key: "governance", icon: Scale, label: "API Governance" },
-  { key: "ai", icon: Brain, label: "Anomalies and AI" },
+  { key: "overview", short: "OV", label: "Overview" },
+  { key: "monitoring", short: "MN", label: "Monitoring" },
+  { key: "graph", short: "DP", label: "Dependencies" },
+  { key: "governance", short: "GV", label: "API Governance" },
+  { key: "ai", short: "AI", label: "Anomalies and AI" },
 ];
 
 export function Sidebar({ page, onNavigate, connected, dataText, collapsed, onToggle }) {
@@ -134,13 +124,7 @@ export function Sidebar({ page, onNavigate, connected, dataText, collapsed, onTo
     <aside className={"sidebar" + (collapsed ? " collapsed" : "")}>
       <div className="sidebar-top">
         <div className="brand">
-          <div className="brand-logo">
-            {LOGO_IMAGE ? (
-              <img src={LOGO_IMAGE} alt="logo" style={{ width: "100%", height: "100%", borderRadius: 14, objectFit: "cover" }} />
-            ) : (
-              <ShieldCheck size={24} color="var(--accent-blue)" />
-            )}
-          </div>
+          <div className="brand-logo" aria-label="Governance Engine">GE</div>
           <div className="brand-copy">
             <div className="brand-name">{APP_NAME}</div>
             <div className="brand-sub">{APP_TAGLINE}</div>
@@ -154,7 +138,7 @@ export function Sidebar({ page, onNavigate, connected, dataText, collapsed, onTo
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           onClick={onToggle}
         >
-          {collapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
+          {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
         </button>
       </div>
 
@@ -167,8 +151,7 @@ export function Sidebar({ page, onNavigate, connected, dataText, collapsed, onTo
             title={collapsed ? n.label : undefined}
             aria-label={n.label}
           >
-            <span className="nav-icon"><n.icon size={19} /></span>
-            <span className="nav-label">{n.label}</span>
+            <span className="nav-label">{collapsed ? n.short : n.label}</span>
           </button>
         ))}
       </nav>
@@ -179,7 +162,6 @@ export function Sidebar({ page, onNavigate, connected, dataText, collapsed, onTo
           {connected ? "Backend connected" : "Backend offline"}
         </div>
         {dataText && <div className="side-note">{dataText}</div>}
-        <div className="side-note">{MADE_BY}</div>
       </div>
     </aside>
   );
@@ -214,21 +196,18 @@ export function StatCards({ summary, serviceCount }) {
         <div className="label">Total requests</div>
         <div className="value"><CountUp value={summary ? summary.total_requests : null} /></div>
         <div className="hint">API calls logged</div>
-        <Send className="stat-ico" size={46} />
       </div>
       <div className="card stat">
         <div className="label">Error rate</div>
         <div className="value">
           <CountUp value={summary ? summary.overall_error_rate * 100 : null} format={(x) => x.toFixed(2) + "%"} />
         </div>
-        <div className="hint">status 500 and above</div>
-        <AlertTriangle className="stat-ico" size={46} />
+        <div className="hint">HTTP 5xx rate</div>
       </div>
       <div className="card stat">
         <div className="label">Services</div>
         <div className="value"><CountUp value={serviceCount} /></div>
         <div className="hint">registered</div>
-        <Boxes className="stat-ico" size={46} />
       </div>
       <div className="card stat">
         <div className="label">Avg response</div>
@@ -238,8 +217,7 @@ export function StatCards({ summary, serviceCount }) {
             format={(x) => `${Math.round(x)} ms`}
           />
         </div>
-        <div className="hint">overall latency</div>
-        <Gauge className="stat-ico" size={46} />
+        <div className="hint">mean latency</div>
       </div>
     </div>
   );
@@ -269,11 +247,6 @@ export function OverviewStatusBanner({
     <div className={`overview-status-banner ${tone}`} role="status">
       <div className="overview-banner-head">
         <div className="overview-banner-title">
-          {failed.length > 0 ? (
-            <AlertTriangle size={24} />
-          ) : (
-            <ShieldCheck size={24} />
-          )}
           <div>
             <h2>
               {failed.length > 0
@@ -284,7 +257,7 @@ export function OverviewStatusBanner({
             </h2>
             <p className="overview-banner-sub">
               {hasChecks
-                ? `Last checked ${fmtDateTime(summary?.last_cycle_timestamp)} · Avg ${Math.round(summary?.average_response_time_ms || 0)} ms`
+                ? `${checked} endpoints, 15s auto-check · Last checked ${fmtDateTime(summary?.last_cycle_timestamp)} · Avg ${Math.round(summary?.average_response_time_ms || 0)} ms`
                 : (summary?.configuration_message || "Run a monitoring cycle to probe configured endpoints.")}
               {cycleState === "running" && " · Cycle running..."}
             </p>
@@ -304,7 +277,7 @@ export function OverviewStatusBanner({
             return (
               <div className="overview-banner-failure-row" key={row.endpoint_id ?? `${row.service_id}-${row.endpoint}`}>
                 <b>
-                  {svcName} fail hai ({statusText}) · {row.method} {row.endpoint} · {Math.round(row.response_time_ms)} ms
+                  {svcName} fail hai ({statusText}) · <code>{row.method} {row.endpoint}</code> · {Math.round(row.response_time_ms)} ms
                 </b>
                 <span>
                   {callers.length > 0
@@ -333,25 +306,21 @@ export function OverviewApiKpis({ summary, anomalyCount }) {
         <div className="label">Total APIs</div>
         <div className="value"><CountUp value={totalApis} /></div>
         <div className="hint">monitored endpoints</div>
-        <Activity className="stat-ico" size={46} />
       </div>
       <div className="card stat kpi-pass">
         <div className="label">Passed</div>
         <div className="value text-pass"><CountUp value={passedApis} /></div>
         <div className="hint">healthy checks</div>
-        <ShieldCheck className="stat-ico" size={46} />
       </div>
       <div className="card stat kpi-fail">
         <div className="label">Failed</div>
         <div className="value text-fail"><CountUp value={failedApis} /></div>
         <div className="hint">outages or errors</div>
-        <ServerCrash className="stat-ico" size={46} />
       </div>
       <div className="card stat kpi-anomalies">
         <div className="label">Anomalies</div>
         <div className="value"><CountUp value={anomalyCount} /></div>
-        <div className="hint">detected by ML</div>
-        <ScanSearch className="stat-ico" size={46} />
+        <div className="hint">5-min ML windows</div>
       </div>
     </div>
   );
@@ -1262,7 +1231,6 @@ export function FailureAlertPopup({
     <div className="failure-alert-popup" role="alertdialog" aria-live="assertive" aria-label="Service failure alert">
       <div className="failure-alert-head">
         <div className="failure-alert-title">
-          <AlertTriangle size={18} />
           <span>Service Failure Alert ({failed.length})</span>
         </div>
         <button
@@ -1271,7 +1239,7 @@ export function FailureAlertPopup({
           aria-label="Dismiss failure alert"
           onClick={() => onDismiss(failureKey)}
         >
-          <X size={16} />
+          ×
         </button>
       </div>
       <div className="failure-alert-body">
@@ -1484,12 +1452,6 @@ export function TrendCharts({ series, anomalies, services, selectedId, onSelect,
             <div className="chart-title">Average response time (ms)</div>
             <ResponsiveContainer width="100%" height={220}>
               <AreaChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="gMs" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="var(--chart-blue)" stopOpacity={0.24} />
-                    <stop offset="95%" stopColor="var(--chart-blue)" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
                 {axis}
                 <YAxis tick={CHART_TICK} domain={[0, "auto"]} width={42} axisLine={false} tickLine={false} />
@@ -1497,7 +1459,7 @@ export function TrendCharts({ series, anomalies, services, selectedId, onSelect,
                 {marks.map((t, i) => (
                   <ReferenceLine key={i} x={t} stroke="var(--status-critical)" strokeOpacity={0.65} strokeWidth={2} />
                 ))}
-                <Area type="monotone" dataKey="ms" name="Avg ms" stroke="var(--chart-blue)" strokeWidth={2.5} fill="url(#gMs)" connectNulls={false} />
+                <Area type="monotone" dataKey="ms" name="Avg ms" stroke="var(--accent-purple)" strokeWidth={2} fill="var(--accent-purple)" fillOpacity={0.08} connectNulls={false} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -1505,12 +1467,6 @@ export function TrendCharts({ series, anomalies, services, selectedId, onSelect,
             <div className="chart-title">Error rate (%)</div>
             <ResponsiveContainer width="100%" height={220}>
               <AreaChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="gErr" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="var(--chart-coral)" stopOpacity={0.22} />
-                    <stop offset="95%" stopColor="var(--chart-coral)" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
                 {axis}
                 <YAxis tick={CHART_TICK} domain={[0, "auto"]} width={42} axisLine={false} tickLine={false} />
@@ -1518,15 +1474,15 @@ export function TrendCharts({ series, anomalies, services, selectedId, onSelect,
                 {marks.map((t, i) => (
                   <ReferenceLine key={i} x={t} stroke="var(--status-critical)" strokeOpacity={0.65} strokeWidth={2} />
                 ))}
-                <Area type="monotone" dataKey="err" name="Error %" stroke="var(--chart-coral)" strokeWidth={2.5} fill="url(#gErr)" connectNulls={false} />
+                <Area type="monotone" dataKey="err" name="Error %" stroke="var(--status-critical)" strokeWidth={2} fill="var(--status-critical)" fillOpacity={0.08} connectNulls={false} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
         </div>
       )}
       <div className="legend">
-        <span><span className="dot" style={{ background: "var(--chart-blue)" }} />Average response time</span>
-        <span><span className="dot" style={{ background: "var(--chart-coral)" }} />Error rate</span>
+        <span><span className="dot" style={{ background: "var(--accent-purple)" }} />Average response time</span>
+        <span><span className="dot" style={{ background: "var(--status-critical)" }} />Error rate</span>
         <span><span className="vline" />ML anomaly ({marks.length})</span>
       </div>
     </Panel>
@@ -1702,10 +1658,9 @@ export function DependencyGraph({
       <Panel title="Service dependency map" className="dependency-map-panel">
         {nodes.length === 0 ? (
           <div className="empty dependency-empty-state">
-            <div className="empty-icon-wrap"><Network size={44} /></div>
             <div className="empty-title">No service relationships mapped yet</div>
             <div className="empty-desc">
-              Service dependencies are discovered automatically from trace-backed API traffic or documented architecture definitions.
+              Dependencies are discovered from trace-backed API calls or documented architecture.
             </div>
           </div>
         ) : (
@@ -1900,13 +1855,13 @@ function Recommendation({ rec }) {
         <span>Priority</span>
         <b>{rec.priority}</b>
       </div>
-      <h4><FileText size={15} /> Summary</h4>
+      <h4>Summary</h4>
       <p>{rec.summary}</p>
-      <h4><Search size={15} /> Probable causes</h4>
+      <h4>Probable causes</h4>
       <ul>{rec.probable_causes.map((c, i) => <li key={i}>{c}</li>)}</ul>
-      <h4><Globe size={15} /> Impact</h4>
+      <h4>Impact</h4>
       <p>{rec.impact}</p>
-      <h4><Wrench size={15} /> Suggested fixes</h4>
+      <h4>Suggested fixes</h4>
       <ol>{rec.suggested_fixes.map((f, i) => <li key={i}>{f}</li>)}</ol>
     </div>
   );
@@ -1972,13 +1927,13 @@ export function AiPage({ anomalies, recs, aiStatus, analysisStatus, busyId, topB
             <option value="all">All services</option>
             {names.map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
-          <span className="chip"><Brain size={14} /> Detection: Isolation Forest</span>
-          <span className="chip"><Bot size={14} /> Recommendations: {recommendationMode}</span>
+          <span className="chip">Detection: Isolation Forest</span>
+          <span className="chip">Recommendations: {recommendationMode}</span>
         </div>
         <div className="ai-recommendation-action">
           <span>AI Recommendations</span>
           <button className="primary" disabled={topBusy || anomalies.length === 0} onClick={onRecommendTop}>
-            {topBusy ? "Generating..." : <><Sparkles size={16} /> Get recommendations for top 5</>}
+            {topBusy ? "Generating..." : "Get recommendations for top 5"}
           </button>
         </div>
       </div>
@@ -2106,19 +2061,14 @@ export function AiPage({ anomalies, recs, aiStatus, analysisStatus, busyId, topB
 /* API Governance                                                      */
 /* ================================================================== */
 const CATEGORY_INFO = {
-  dependency_drift: { label: "Dependency drift", icon: Network, hint: "Calls that differ from the documented architecture" },
-  unused_api: { label: "Unused APIs", icon: Archive, hint: "Documented but never called" },
-  broken_api: { label: "Broken APIs", icon: ServerCrash, hint: "Many server errors or 404 responses" },
-  undocumented_api: { label: "Undocumented APIs", icon: FileQuestion, hint: "Called but missing from the catalog" },
-  security: { label: "Security risks", icon: Lock, hint: "Risk signals found in the traffic" },
-  performance: { label: "Performance", icon: Gauge, hint: "Slow endpoints (p95)" },
+  dependency_drift: { label: "Dependency drift", hint: "Calls that differ from the documented architecture" },
+  unused_api: { label: "Unused APIs", hint: "Documented but never called" },
+  broken_api: { label: "Broken APIs", hint: "Many server errors or 404 responses" },
+  undocumented_api: { label: "Undocumented APIs", hint: "Called but missing from the catalog" },
+  security: { label: "Security risks", hint: "Risk signals found in the traffic" },
+  performance: { label: "Performance", hint: "Slow endpoints (p95)" },
 };
 const CATEGORY_ORDER = Object.keys(CATEGORY_INFO);
-
-function CatIcon({ k, size = 18 }) {
-  const Icon = CATEGORY_INFO[k].icon;
-  return <Icon size={size} />;
-}
 const STATE_ORDER = { Broken: 0, Undocumented: 1, Unused: 2, Active: 3 };
 
 export function timeAgo(iso) {
@@ -2331,7 +2281,7 @@ export function GovernancePage({ status, report, scans, busy, error, token, onTo
         />
         {error && <div className="notice error">{error}</div>}
         <button className="primary" disabled={busy || !token} onClick={onSeed}>
-          {busy ? "Setting up..." : <><Sparkles size={16} /> Set up demo data and run the first scan</>}
+          {busy ? "Setting up..." : "Set up demo data and run first scan"}
         </button>
       </Panel>
     );
@@ -2392,21 +2342,19 @@ export function GovernancePage({ status, report, scans, busy, error, token, onTo
             title={token ? "Run a manual governance scan now" : "Enter MONITORING_ADMIN_TOKEN above first"}
             onClick={onScan}
           >
-            {busy ? "Scanning..." : <><Play size={15} /> Run scan now</>}
+            {busy ? "Scanning..." : "Run scan now"}
           </button>
         </Panel>
       </div>
 
       <div className="cat-tiles">
         <button className={"cat-tile" + (cat === "all" ? " active" : "")} onClick={() => { setCat("all"); setVisible(5); }}>
-          <span className="cat-icon"><ListChecks size={20} /></span>
           <span className="cat-name">All findings</span>
           <b>{findings.length}</b>
         </button>
         {CATEGORY_ORDER.map((k) => (
           <button key={k} className={"cat-tile" + (cat === k ? " active" : "") + (s.by_category[k] ? "" : " zero")} title={CATEGORY_INFO[k].hint}
             onClick={() => { setCat(cat === k ? "all" : k); setVisible(5); }}>
-            <span className="cat-icon"><CatIcon k={k} size={20} /></span>
             <span className="cat-name">{CATEGORY_INFO[k].label}</span>
             <b>{s.by_category[k] || 0}</b>
           </button>
@@ -2422,7 +2370,7 @@ export function GovernancePage({ status, report, scans, busy, error, token, onTo
               <div key={f.id} className={"finding sev-" + f.severity}>
                 <div className="finding-head">
                   <span className={"badge " + f.severity}>{f.severity}</span>
-                  <span className="cat-chip"><CatIcon k={f.category} size={14} /> {CATEGORY_INFO[f.category].label}</span>
+                  <span className="cat-chip">{CATEGORY_INFO[f.category].label}</span>
                   {f.service && <span className="muted small">{f.service}</span>}
                 </div>
                 <div className="finding-title">{f.title}</div>

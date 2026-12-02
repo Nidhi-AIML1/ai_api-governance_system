@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, Brain, Inbox, Network, RefreshCw, Scale, Sparkles } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { api, fmtDate, isRealService, pickInterval } from "./api.js";
 import {
   AiPage,
@@ -39,23 +39,23 @@ const RANGES = [
 const PAGE_INFO = {
   overview: {
     title: "Overview",
-    sub: "A quick summary of your whole microservice platform",
+    sub: "3 services, har 15 sec mein check — live status, incidents aur traffic",
   },
   monitoring: {
     title: "Monitoring",
-    sub: "Speed, errors and health of every service",
+    sub: "Endpoint probes, uptime %, latency trends aur slow routes",
   },
   graph: {
     title: "Dependencies",
-    sub: "Which service calls which, and what breaks if one fails",
+    sub: "Trace-backed service calls aur failure impact path",
   },
   governance: {
     title: "API Governance",
-    sub: "Documented architecture compared with what really happens",
+    sub: "Documented API catalog vs observed traffic logs",
   },
   ai: {
     title: "Anomalies and AI",
-    sub: "Unusual behaviour found by machine learning, explained by AI",
+    sub: "5-minute Isolation Forest windows aur fix recommendations",
   },
 };
 
@@ -880,7 +880,6 @@ export default function App() {
 
         {page === "monitoring" && (
           <div className="page monitoring-page">
-            <p className="monitoring-intro">Live endpoint checks are shown separately from historical, ingested and simulated traffic.</p>
             <MonitoringPanel
               services={services.filter((service) => isRealService(service.name))}
               summary={monitoring}
@@ -915,7 +914,6 @@ export default function App() {
 
         {page === "graph" && (
           <div className="page dependencies-page">
-            <p className="dependencies-intro">Select a service in the map or ranking to inspect its dependencies and impact.</p>
             <DependencyGraph
               nodes={graphData.nodes}
               edges={graphData.edges}
@@ -930,7 +928,6 @@ export default function App() {
 
         {page === "governance" && (
           <div className="page governance-page">
-            <p className="governance-intro">Compare documented APIs and architecture with observed service traffic.</p>
             <GovernancePage
               status={govStatus}
               report={govReport}
@@ -948,7 +945,6 @@ export default function App() {
 
         {page === "ai" && (
           <div className="page ai-page">
-            <p className="ai-intro">Review unusual five-minute traffic windows and their recommendations.</p>
             <MlPanel
               analysisStatus={analysisStatus}
               token={monitorAdminToken}
