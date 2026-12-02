@@ -15,7 +15,22 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  Activity,
+  Braces,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  LayoutGrid,
+  Network,
+  OctagonAlert,
+  Power,
+  RotateCcw,
+  ScanSearch,
+  ShieldCheck,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import { fmtAxis, fmtDateTime, num, parseUtc, pct } from "./api.js";
 
 const APP_NAME = "Governance Engine";
@@ -112,11 +127,11 @@ function Panel({ title, desc, right, children, className = "" }) {
 /* Sidebar (left menu)                                                 */
 /* ================================================================== */
 export const NAV = [
-  { key: "overview", short: "OV", label: "Overview" },
-  { key: "monitoring", short: "MN", label: "Monitoring" },
-  { key: "graph", short: "DP", label: "Dependencies" },
-  { key: "governance", short: "GV", label: "API Governance" },
-  { key: "ai", short: "AI", label: "Anomalies and AI" },
+  { key: "overview", icon: LayoutGrid, label: "Overview" },
+  { key: "monitoring", icon: Activity, label: "Monitoring" },
+  { key: "graph", icon: Network, label: "Dependencies" },
+  { key: "governance", icon: ShieldCheck, label: "API Governance" },
+  { key: "ai", icon: ScanSearch, label: "Anomalies and AI" },
 ];
 
 export function Sidebar({ page, onNavigate, connected, dataText, collapsed, onToggle }) {
@@ -138,7 +153,7 @@ export function Sidebar({ page, onNavigate, connected, dataText, collapsed, onTo
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           onClick={onToggle}
         >
-          {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+          {collapsed ? <ChevronRight size={16} strokeWidth={1.5} /> : <ChevronLeft size={16} strokeWidth={1.5} />}
         </button>
       </div>
 
@@ -151,7 +166,8 @@ export function Sidebar({ page, onNavigate, connected, dataText, collapsed, onTo
             title={collapsed ? n.label : undefined}
             aria-label={n.label}
           >
-            <span className="nav-label">{collapsed ? n.short : n.label}</span>
+            <n.icon size={16} strokeWidth={1.5} className="nav-icon-svg" />
+            {!collapsed && <span className="nav-label">{n.label}</span>}
           </button>
         ))}
       </nav>
@@ -247,6 +263,9 @@ export function OverviewStatusBanner({
     <div className={`overview-status-banner ${tone}`} role="status">
       <div className="overview-banner-head">
         <div className="overview-banner-title">
+          {failed.length > 0 && (
+            <OctagonAlert size={18} strokeWidth={1.5} color="var(--status-critical)" />
+          )}
           <div>
             <h2>
               {failed.length > 0
@@ -303,22 +322,22 @@ export function OverviewApiKpis({ summary, anomalyCount }) {
   return (
     <div className="cards overview-api-kpis">
       <div className="card stat kpi-total">
-        <div className="label">Total APIs</div>
+        <div className="label"><Braces size={14} strokeWidth={1.5} /> Total APIs</div>
         <div className="value"><CountUp value={totalApis} /></div>
         <div className="hint">monitored endpoints</div>
       </div>
       <div className="card stat kpi-pass">
-        <div className="label">Passed</div>
+        <div className="label"><Check size={14} strokeWidth={1.5} color="var(--status-success)" /> Passed</div>
         <div className="value text-pass"><CountUp value={passedApis} /></div>
         <div className="hint">healthy checks</div>
       </div>
       <div className="card stat kpi-fail">
-        <div className="label">Failed</div>
+        <div className="label"><X size={14} strokeWidth={1.5} color="var(--status-critical)" /> Failed</div>
         <div className="value text-fail"><CountUp value={failedApis} /></div>
         <div className="hint">outages or errors</div>
       </div>
       <div className="card stat kpi-anomalies">
-        <div className="label">Anomalies</div>
+        <div className="label"><TriangleAlert size={14} strokeWidth={1.5} color="var(--status-warning)" /> Anomalies</div>
         <div className="value"><CountUp value={anomalyCount} /></div>
         <div className="hint">5-min ML windows</div>
       </div>
@@ -607,6 +626,7 @@ export function DemoControls({ onTrigger, busy, statusMessage, errorMessage }) {
             disabled={busy}
             onClick={() => onTrigger("fail")}
           >
+            <Power size={14} strokeWidth={1.5} />
             {busy === "fail" ? "Failing..." : "Fail Payment"}
           </button>
           <button
@@ -615,6 +635,7 @@ export function DemoControls({ onTrigger, busy, statusMessage, errorMessage }) {
             disabled={busy}
             onClick={() => onTrigger("recover")}
           >
+            <RotateCcw size={14} strokeWidth={1.5} />
             {busy === "recover" ? "Recovering..." : "Recover Payment"}
           </button>
         </div>
@@ -1231,6 +1252,7 @@ export function FailureAlertPopup({
     <div className="failure-alert-popup" role="alertdialog" aria-live="assertive" aria-label="Service failure alert">
       <div className="failure-alert-head">
         <div className="failure-alert-title">
+          <OctagonAlert size={16} strokeWidth={1.5} color="var(--status-critical)" />
           <span>Service Failure Alert ({failed.length})</span>
         </div>
         <button
@@ -1239,7 +1261,7 @@ export function FailureAlertPopup({
           aria-label="Dismiss failure alert"
           onClick={() => onDismiss(failureKey)}
         >
-          ×
+          <X size={14} strokeWidth={1.5} />
         </button>
       </div>
       <div className="failure-alert-body">

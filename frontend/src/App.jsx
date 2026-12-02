@@ -817,7 +817,8 @@ export default function App() {
               onClick={refreshAll}
             >
               <RefreshCw
-                size={16}
+                size={15}
+                strokeWidth={1.5}
                 className={refreshing ? "spin" : ""}
               />{" "}
               {refreshing ? "Refreshing..." : "Refresh"}
