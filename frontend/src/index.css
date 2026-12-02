@@ -1001,10 +1001,11 @@ input:focus, select:focus, textarea:focus {
   border: 1px solid var(--border-color);
   border-radius: 4px;
   padding: 20px;
-  min-height: 500px;
+  min-height: 460px;
+  overflow-x: auto;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
 }
 
 .rank-list {
@@ -1799,6 +1800,7 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 24px;
+  min-width: 0;
 }
 
 .dependency-map-panel {

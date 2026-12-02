@@ -1563,11 +1563,11 @@ export function EndpointTable({ rows, serviceName }) {
 /* ================================================================== */
 /* Dependency graph page                                               */
 /* ================================================================== */
-const NODE_W = 200;
+const NODE_W = 190;
 const NODE_H = 60;
-const COL_GAP = 150;
-const ROW_GAP = 32;
-const PAD = 28;
+const COL_GAP = 210;
+const ROW_GAP = 64;
+const PAD = 36;
 
 function computeLayout(nodes, edges) {
   const level = {};
@@ -1689,71 +1689,105 @@ export function DependencyGraph({
           <div className="graph-wrap">
             <svg
               width="100%"
-              style={{ maxWidth: layout.width, display: "block", margin: "0 auto" }}
+              style={{ width: "100%", minWidth: 560, height: "auto", display: "block", margin: "0 auto" }}
               viewBox={`0 0 ${layout.width} ${layout.height}`}
               onClick={() => onSelect(null)}
             >
               <defs>
-                <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto">
+                <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto">
                   <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--text-secondary)" />
                 </marker>
               </defs>
 
-              {documentedOnlyEdges.map((e) => {
+              {documentedOnlyEdges.map((e, idx) => {
                 const a = layout.pos[e.source];
                 const b = layout.pos[e.target];
                 if (!a || !b) return null;
                 const x1 = a.x + NODE_W, y1 = a.y + NODE_H / 2;
                 const x2 = b.x, y2 = b.y + NODE_H / 2;
+                const cx = Math.min(90, Math.abs(x2 - x1) * 0.45);
+                const mx = (x1 + x2) / 2;
+                const my = (y1 + y2) / 2 + (idx % 2 === 0 ? -16 : 16);
                 return (
                   <g key={`documented-${e.source}-${e.target}`} opacity={!selected || e.source === selected || e.target === selected ? 1 : 0.18}>
                     <title>{e.source_name} to {e.target_name}: documented relationship; no trace-backed observed calls.</title>
                     <path
-                      d={`M ${x1} ${y1} C ${x1 + 70} ${y1}, ${x2 - 70} ${y2}, ${x2} ${y2}`}
+                      d={`M ${x1} ${y1} C ${x1 + cx} ${y1}, ${x2 - cx} ${y2}, ${x2} ${y2}`}
                       fill="none"
-                      stroke="var(--text-secondary)"
-                      strokeWidth="2"
-                      strokeDasharray="7 5"
+                      stroke="var(--text-muted)"
+                      strokeWidth="1.8"
+                      strokeDasharray="6 5"
                       strokeLinecap="round"
                       markerEnd="url(#arrow)"
                     />
-                    <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 8} textAnchor="middle" fontSize="12" fontWeight="600" fill="var(--text-secondary)">
+                    <rect
+                      x={mx - 44}
+                      y={my - 11}
+                      width={88}
+                      height={20}
+                      rx="4"
+                      fill="var(--bg-card)"
+                      stroke="var(--border-color)"
+                      strokeWidth="1"
+                    />
+                    <text x={mx} y={my + 3} textAnchor="middle" fontSize="11" fontWeight="600" fill="var(--text-secondary)">
                       Documented
                     </text>
                   </g>
                 );
               })}
 
-              {edges.map((e) => {
+              {edges.map((e, idx) => {
                 const a = layout.pos[e.source];
                 const b = layout.pos[e.target];
                 if (!a || !b) return null;
                 const x1 = a.x + NODE_W, y1 = a.y + NODE_H / 2;
                 const x2 = b.x, y2 = b.y + NODE_H / 2;
+                const cx = Math.min(90, Math.abs(x2 - x1) * 0.45);
+                const t = edges.length > 1 ? (idx % 2 === 0 ? 0.44 : 0.56) : 0.5;
+                const mt = 1 - t;
+                const bx = mt ** 3 * x1 + 3 * mt ** 2 * t * (x1 + cx) + 3 * mt * t ** 2 * (x2 - cx) + t ** 3 * x2;
+                const by = mt ** 3 * y1 + 3 * mt ** 2 * t * y1 + 3 * mt * t ** 2 * y2 + t ** 3 * y2;
+                const dyOffset = y2 < y1 ? -14 : 16;
+                const lx = bx;
+                const ly = by + dyOffset;
+                const labelText = `${num(e.call_count)} calls`;
+                const boxW = Math.max(76, labelText.length * 7.4 + 18);
                 const color = e.error_rate >= 0.05 ? "var(--status-critical)" : e.error_rate >= 0.02 ? "var(--status-warning)" : "var(--status-success)";
                 const touch = !selected || e.source === selected || e.target === selected;
                 return (
                   <g key={e.source + "-" + e.target} opacity={touch ? 1 : 0.18}>
                     <title>
-                      {e.source_name} to {e.target_name}: observed in {num(e.call_count)} trace-backed calls;
-                      confidence {Math.round(e.confidence * 100)}% (trace coverage);
-                      last observed {fmtDateTime(e.last_observed_at)}.
-                      {e.documented ? " Also documented." : " Not documented."}
+                      {e.source_name} to {e.target_name}: {num(e.call_count)} calls · {Math.round(e.confidence * 100)}% confidence · {e.documented ? "documented" : "not documented"} · last observed {fmtDateTime(e.last_observed_at)}
                     </title>
                     <path
-                      d={`M ${x1} ${y1} C ${x1 + 70} ${y1}, ${x2 - 70} ${y2}, ${x2} ${y2}`}
+                      d={`M ${x1} ${y1} C ${x1 + cx} ${y1}, ${x2 - cx} ${y2}, ${x2} ${y2}`}
                       fill="none"
                       stroke={color}
-                      strokeWidth={1.8 + 4.5 * (e.call_count / maxCalls)}
+                      strokeWidth={1.8 + 4.0 * (e.call_count / maxCalls)}
                       strokeLinecap="round"
                       markerEnd="url(#arrow)"
                     />
-                    <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 8} textAnchor="middle" fontSize="12" fontWeight="600" fill="var(--text-primary)">
-                      {num(e.call_count)} calls · {Math.round(e.confidence * 100)}% confidence
-                      {e.documented ? " · documented" : ""}
-                    </text>
-                    <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 + 8} textAnchor="middle" fontSize="10" fill="var(--muted)">
-                      Last observed {fmtDateTime(e.last_observed_at)}
+                    <rect
+                      x={lx - boxW / 2}
+                      y={ly - 11}
+                      width={boxW}
+                      height={20}
+                      rx="4"
+                      fill="var(--bg-card)"
+                      stroke="var(--border-color)"
+                      strokeWidth="1"
+                    />
+                    <text
+                      x={lx}
+                      y={ly + 3}
+                      textAnchor="middle"
+                      fontSize="11.5"
+                      fontWeight="600"
+                      fontFamily="JetBrains Mono, monospace"
+                      fill="var(--text-primary)"
+                    >
+                      {labelText}
                     </text>
                   </g>
                 );
@@ -1783,10 +1817,10 @@ export function DependencyGraph({
                       y={p.y}
                       width={NODE_W}
                       height={NODE_H}
-                      rx="14"
+                      rx="4"
                       fill={col.fill}
-                      stroke={isBlast ? "var(--status-critical)" : isSel ? "var(--accent-blue)" : col.stroke}
-                      strokeWidth={isSel ? 4 : isBlast ? 3 : 2}
+                      stroke={isBlast ? "var(--status-critical)" : isSel ? "var(--accent-purple)" : col.stroke}
+                      strokeWidth={isSel ? 2.5 : isBlast ? 2 : 1.5}
                       strokeDasharray={isBlast ? "6 4" : undefined}
                     />
                     <text x={p.x + NODE_W / 2} y={p.y + 25} textAnchor="middle" fontSize="14" fontWeight="700" fill="var(--text-primary)">
