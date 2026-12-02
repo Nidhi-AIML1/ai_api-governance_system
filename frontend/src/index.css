@@ -729,6 +729,7 @@ button.danger-btn:hover:not(:disabled) {
 .demo-controls-compact {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
+  border-left: 3px solid var(--accent-purple);
   border-radius: 4px;
   padding: 12px 18px;
 }
@@ -895,6 +896,14 @@ code {
 
 .badge.Unknown::before, .badge.Unused::before {
   background: var(--text-muted);
+}
+
+.badge.Demo {
+  color: var(--accent-purple);
+}
+
+.badge.Demo::before {
+  background: var(--accent-purple);
 }
 
 /* ===== Charts ===== */

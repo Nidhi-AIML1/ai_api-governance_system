@@ -617,7 +617,7 @@ export function DemoControls({ onTrigger, busy, statusMessage, errorMessage }) {
       <div className="demo-controls-compact-row">
         <div className="demo-controls-compact-label">
           <b>Demo Controls</b>
-          <span className="badge Warning">Demo only</span>
+          <span className="badge Demo">Demo only</span>
         </div>
         <div className="demo-controls-actions">
           <button
