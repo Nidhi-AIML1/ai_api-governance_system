@@ -43,7 +43,7 @@ const STATUS_COLORS = {
   Unknown: { fill: "var(--bg-panel)", stroke: "var(--text-secondary)" },
 };
 const PALETTE = [
-  "#2563EB", "#0EA5E9", "#0D9488", "#4F46E5", "#D97706", "#16A34A",
+  "#8B5CF6", "#A78BFA", "#4CAF7A", "#E5484D", "#7C3AED", "#6D28D9",
 ];
 const CHART_TOOLTIP_STYLE = {
   borderRadius: 4,
