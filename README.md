@@ -61,7 +61,7 @@ These numbers come from simulated data, so real traffic will give different numb
 
 Double-click `start_all.bat` to start only the backend (`8000`) and frontend (`5173`) without the 3 demo microservices. Keep both windows open while using the app.
 
-### Option 2: Docker
+### Option 3: Docker
 
 Install Docker Desktop, then double-click `run_docker.bat` (or run `docker compose up --build -d`).
 
@@ -72,7 +72,7 @@ Install Docker Desktop, then double-click `run_docker.bat` (or run `docker compo
 The database lives in a Docker volume. On the first start it is copied from `backend/governance.db`.
 Run `docker compose down -v` to go back to that original copy.
 
-### Option 3: manual
+### Option 4: Manual
 
 
 cd backend
@@ -92,6 +92,12 @@ npm run dev
 
 ## First-time data
 
+0. **One-command presentation baseline (recommended for demos):**
+   ```
+   cd backend
+   .\venv\Scripts\python.exe seed_presentation.py
+   ```
+   This resets and populates `backend/governance.db` with 6 microservices, realistic `ingested` trace-backed traffic, 4 injected anomaly windows, a trained Isolation Forest model in `backend/models_store/`, initial AI recommendations, a governance scan, and `/health` monitored endpoints for the 3 live demo services.
 1. Register one or more services with `POST /services`. Running `python traffic_generator.py` (in `backend`) adds 20 clearly labelled simulated requests across the registered services. To create the legacy fixed sample dataset explicitly, run `python traffic_generator.py --seed-sample`; `--reset` retains its existing reset-and-seed behavior. Generated events are stored in the existing `api_logs` table and are not executed against service endpoints.
 2. In http://127.0.0.1:8000/docs run `POST /ml/train`, then `POST /ml/detect`.
 3. Open the dashboard, go to API Governance and press "Set up demo data". This creates the API catalog, the documented

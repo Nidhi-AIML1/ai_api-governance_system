@@ -113,8 +113,78 @@ def run():
     finally:
         if not was_setup:
             client.delete("/governance/seed-demo")
+
     print("Governance tests PASS")
+
+
+def test_seed_demo_provenance():
+    from database import SessionLocal, engine
+    from models import ApiLog, Base, Service
+
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        inv = db.query(Service).filter_by(name="inventory-service").first()
+        if not inv:
+            inv = Service(name="inventory-service", owner="ops")
+            db.add(inv)
+        pay = db.query(Service).filter_by(name="payment-service").first()
+        if not pay:
+            pay = Service(name="payment-service", owner="finance")
+            db.add(pay)
+        ord_svc = db.query(Service).filter_by(name="order-service").first()
+        if not ord_svc:
+            ord_svc = Service(name="order-service", owner="commerce")
+            db.add(ord_svc)
+        login_svc = db.query(Service).filter_by(name="login-service").first()
+        if not login_svc:
+            login_svc = Service(name="login-service", owner="auth")
+            db.add(login_svc)
+        db.flush()
+
+        for i in range(6):
+            db.add(ApiLog(
+                service_id=inv.id,
+                caller_service_id=ord_svc.id,
+                endpoint="/reserve",
+                method="POST",
+                status_code=200,
+                response_time_ms=50.0,
+                timestamp=T0 + timedelta(seconds=i),
+                source="ingested",
+            ))
+            db.add(ApiLog(
+                service_id=login_svc.id,
+                endpoint="/auth/login",
+                method="POST",
+                status_code=200,
+                response_time_ms=40.0,
+                timestamp=T0 + timedelta(seconds=i),
+                source="ingested",
+            ))
+        db.add(ApiLog(
+            service_id=inv.id,
+            endpoint="/health",
+            method="GET",
+            status_code=200,
+            response_time_ms=5.0,
+            timestamp=T0,
+            source="monitoring",
+        ))
+        db.commit()
+
+        gov.seed_demo(db)
+        catalog_eps = {c.endpoint for c in db.query(gov.ApiCatalogEntry).all()}
+        assert "/health" not in catalog_eps, "Monitoring /health probe leaked into api_catalog"
+        scan = gov.run_scan(db, trigger="manual")
+        cats = {f["category"] for f in scan["findings"]}
+        assert "broken_api" in cats and "security" in cats, f"Expected broken_api & security findings, got {cats}"
+        print("PASS seed_demo provenance isolation")
+    finally:
+        gov.remove_demo(db)
+        db.close()
 
 
 if __name__ == "__main__":
     run()
+    test_seed_demo_provenance()
