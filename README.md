@@ -6,9 +6,9 @@ endpoints, and risky access patterns. This project watches a set of microservice
 really happens with what is documented, finds unusual behaviour with machine learning, explains problems with AI, and
 shows everything on a dashboard. A scan also runs by itself on a timer.
 
-```
+
  API logs --> Monitoring --> Dependency map --> ML anomaly detection --> AI advice --> API governance --> Dashboard
-```
+
 
 ## What it does
 
