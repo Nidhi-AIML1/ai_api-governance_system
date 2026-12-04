@@ -22,6 +22,7 @@ router = APIRouter(prefix="/graph", tags=["graph"])
 
 
 def _utc_isoformat(value: datetime) -> str:
+    """Normalize a datetime to UTC and format it as an ISO-8601 string."""
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)
     else:
@@ -34,12 +35,11 @@ def _utc_isoformat(value: datetime) -> str:
 # ---------------------------------------------------------------------------
 def _build_graph(db: Session) -> tuple[nx.DiGraph, dict[int, str]]:
     """
-    api_logs table se directed graph banao.
-    Edge direction: caller_service_id --> service_id  (caller -> callee)
-    NULL caller wale rows ignore hote hain (external client calls).
+    Build a directed dependency graph from trace-backed production logs.
+    Edge direction: caller_service_id -> service_id (external caller=None rows ignored).
 
     Returns:
-        G        – networkx DiGraph (nodes are service IDs)
+        G        – NetworkX DiGraph with service IDs as nodes
         id_name  – {service_id: service_name} mapping
     """
     # All services (so isolated nodes also appear in the graph)
@@ -163,13 +163,10 @@ def get_graph(db: Session = Depends(get_db)) -> dict[str, Any]:
 @router.get("/critical")
 def get_critical_services(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     """
-    Services ko rank karo by how many other services depend on them
-    (directly + indirectly).
+    Rank services by the number of other services that depend on them (direct + indirect).
 
-    Logic: ek service jitni zyada services ke liye ancestor hai (in reverse
-    graph = predecessor in forward graph), utna zyada critical hai.
-    networkx.descendants(G, node) gives all nodes reachable FROM node, so we
-    use the REVERSE graph to find all nodes that depend ON a node.
+    Uses the reversed graph so nx.descendants(R, node) yields all upstream callers
+    that would be impacted if `node` degrades or fails.
     """
     G, id_name = _build_graph(db)
     R = G.reverse(copy=True)   # reverse: edge aata hai callee <- caller
@@ -199,11 +196,7 @@ def get_critical_services(db: Session = Depends(get_db)) -> list[dict[str, Any]]
 # ---------------------------------------------------------------------------
 @router.get("/cycles")
 def get_cycles(db: Session = Depends(get_db)) -> dict[str, Any]:
-    """
-    Circular dependencies dhundo (A -> B -> A).
-    networkx.simple_cycles returns all elementary circuits.
-    Names ke saath return karte hain taaki readable ho.
-    """
+    """Detect circular service dependencies (e.g. A -> B -> A) using simple cycles."""
     G, id_name = _build_graph(db)
 
     raw_cycles = list(nx.simple_cycles(G))
@@ -227,11 +220,7 @@ def get_cycles(db: Session = Depends(get_db)) -> dict[str, Any]:
 @router.get("/impact/{service_id}")
 def get_impact(service_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
     """
-    Agar ye service fail ho jaaye to kaun kaun affected hoga?
-    Direct dependents  = jo seedha is service ko call karte hain.
-    Indirect dependents = jo is service ke through kisi aur ko reach karte hain.
-
-    Logic: reverse graph mein service_id se reachable nodes = dependents.
+    Compute the blast radius (direct and indirect upstream dependents) if `service_id` fails.
     """
     svc = db.get(Service, service_id)
     if not svc:
