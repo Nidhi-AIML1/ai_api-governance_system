@@ -74,21 +74,21 @@ Run `docker compose down -v` to go back to that original copy.
 
 ### Option 3: manual
 
-```
+
 cd backend
 python -m venv venv
 venv\Scripts\activate            (Mac/Linux: source venv/bin/activate)
 pip install -r requirements.txt
 uvicorn main:app --reload
-```
+
 
 In a second terminal:
 
-```
+
 cd frontend
 npm install
 npm run dev
-```
+
 
 ## First-time data
 
@@ -146,7 +146,9 @@ configured, Refresh records an empty cycle and does not fabricate results or sen
 ## Main endpoints
 
 | Area | Endpoints |
+
 |---|---|
+
 | Services and logs | `POST/GET /services`, `POST/GET /logs` |
 | Real monitoring | `POST /services/{id}/monitored-endpoints`, `PUT /monitoring/endpoints/{id}`, `POST /monitoring/run`, `GET /monitoring/latest`, `GET /monitoring/endpoints/{id}/history` |
 | Live dashboard and safe demo traffic | `POST /dashboard/refresh`, `POST /demo/traffic?count=20` |
