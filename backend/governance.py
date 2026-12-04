@@ -539,7 +539,12 @@ def seed_demo(db: Session) -> Dict[str, Any]:
 
     # 1) Pehle jo dependencies sach mein hain (seed logs se pehle)
     names_by_id = {v: k for k, v in ids.items()}
-    base_rows = [r for r in db.query(ApiLog.service_id, ApiLog.caller_service_id).all() if r[0] in names_by_id]
+    base_rows = [
+        r for r in db.query(ApiLog.service_id, ApiLog.caller_service_id)
+        .filter(ApiLog.source.in_(["runtime", "ingested"]))
+        .all()
+        if r[0] in names_by_id
+    ]
     base_counts = Counter((c, s) for s, c in base_rows if c is not None and c != s and c in names_by_id)
     observed_edges = {e for e, n in base_counts.items() if n >= MIN_EDGE_CALLS}
 
@@ -549,8 +554,8 @@ def seed_demo(db: Session) -> Dict[str, Any]:
     def add(sid, caller, ep, method, status, rt, ts):
         new_logs.append(ApiLog(service_id=sid, caller_service_id=caller, endpoint=ep, method=method,
                                status_code=status, response_time_ms=round(rt, 1), timestamp=ts,
-                               source="simulated",
-                               request_metadata=json.dumps({"source": "governance_demo", "kind": "simulated"})))
+                               source="ingested",
+                               request_metadata=json.dumps({"source": "governance_demo", "kind": "demo"})))
 
     if "login-service" in ids:  # security: auth failures ka burst
         sid = ids["login-service"]
@@ -579,7 +584,12 @@ def seed_demo(db: Session) -> Dict[str, Any]:
     db.commit()
 
     # 3) API catalog: jo APIs sach mein dikhi, unme se ek ko documentation se bahar rakho (shadow API)
-    rows = [r for r in db.query(ApiLog.service_id, ApiLog.endpoint, ApiLog.method).all() if r[0] in names_by_id]
+    rows = [
+        r for r in db.query(ApiLog.service_id, ApiLog.endpoint, ApiLog.method)
+        .filter(ApiLog.source.in_(["runtime", "ingested"]))
+        .all()
+        if r[0] in names_by_id
+    ]
     obs = Counter((s, e, m) for s, e, m in rows)
     seeded = _seed_keys(db)
     shadow = None

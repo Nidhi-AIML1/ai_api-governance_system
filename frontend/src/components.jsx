@@ -296,7 +296,7 @@ export function OverviewStatusBanner({
             return (
               <div className="overview-banner-failure-row" key={row.endpoint_id ?? `${row.service_id}-${row.endpoint}`}>
                 <b>
-                  {svcName} fail hai ({statusText}) · <code>{row.method} {row.endpoint}</code> · {Math.round(row.response_time_ms)} ms
+                  {svcName} is failing ({statusText}) · <code>{row.method} {row.endpoint}</code> · {Math.round(row.response_time_ms)} ms
                 </b>
                 <span>
                   {callers.length > 0

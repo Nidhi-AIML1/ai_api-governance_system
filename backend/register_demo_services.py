@@ -67,7 +67,7 @@ def main() -> int:
         return 1
 
     headers = {"Authorization": f"Bearer {ADMIN_TOKEN}"}
-    with httpx.Client(timeout=10.0) as client:
+    with httpx.Client(timeout=10.0, trust_env=False) as client:
         existing_services = {
             s["name"]: s for s in client.get(f"{GOVERNANCE_URL}/services").json()
         }
