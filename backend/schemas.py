@@ -6,6 +6,15 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ServiceCreate(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "name": "checkout-service",
+                "owner": "commerce-team",
+                "description": "Handles order checkout and payment orchestration",
+            }
+        }
+    )
     name: str
     owner: Optional[str] = None
     description: Optional[str] = None
@@ -18,6 +27,19 @@ class ServiceOut(ServiceCreate):
 
 
 class LogCreate(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "service_id": 2,
+                "caller_service_id": 1,
+                "endpoint": "/pay",
+                "method": "POST",
+                "status_code": 200,
+                "response_time_ms": 142.5,
+                "trace_id": "trace-demo-12345678",
+            }
+        }
+    )
     service_id: int = Field(gt=0)
     caller_service_id: Optional[int] = None
     endpoint: str = Field(min_length=1, max_length=2048)
@@ -61,6 +83,18 @@ class LogOut(LogCreate):
 
 
 class MonitoredEndpointCreate(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "service_id": 2,
+                "name": "payment-status",
+                "url": "http://127.0.0.1:8002/status",
+                "method": "GET",
+                "timeout_seconds": 3.0,
+                "enabled": True,
+            }
+        }
+    )
     service_id: int = Field(gt=0)
     name: str = Field(min_length=1, max_length=120)
     url: str = Field(min_length=1, max_length=2048)
