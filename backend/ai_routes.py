@@ -26,19 +26,19 @@ def _get_or_create(db: Session, anomaly_id: int, force: bool) -> Dict[str, Any]:
 
 @router.get("/status")
 def ai_status():
-    """Kaun sa mode chal raha hai: llm ya rule-based."""
+    """Return the active recommendation mode (llm or rule-based) and configuration status."""
     return ai.get_ai_status()
 
 
 @router.post("/recommend/{anomaly_id}")
 def recommend(anomaly_id: int, force: bool = False, db: Session = Depends(get_db)):
-    """Ek anomaly ki recommendation. Pehle se saved ho to wahi deta hai (force=true se dobara banta hai)."""
+    """Return or generate a recommendation for one anomaly (set force=true to regenerate)."""
     return _get_or_create(db, anomaly_id, force)
 
 
 @router.post("/recommend-top")
 def recommend_top(limit: int = 3, force: bool = False, db: Session = Depends(get_db)):
-    """Sabse zyada score wali anomalies ki recommendations (max 10, taaki API ka kharcha kam rahe)."""
+    """Generate recommendations for the highest-scoring anomalies (capped at 10)."""
     limit = max(1, min(limit, 10))
     ids = [r[0] for r in db.execute(
         text("SELECT id FROM anomalies ORDER BY score DESC LIMIT :n"), {"n": limit}
