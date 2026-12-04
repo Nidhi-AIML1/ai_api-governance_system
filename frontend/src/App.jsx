@@ -342,8 +342,9 @@ export default function App() {
   }, [monitoringRunState, monitoring?.cycle_id]);
 
   function updateMonitorAdminToken(value) {
-    setMonitorAdminToken(value);
-    if (value) window.sessionStorage.setItem("monitoringAdminToken", value);
+    const cleaned = String(value || "").trim();
+    setMonitorAdminToken(cleaned);
+    if (cleaned) window.sessionStorage.setItem("monitoringAdminToken", cleaned);
     else window.sessionStorage.removeItem("monitoringAdminToken");
   }
 

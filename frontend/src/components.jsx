@@ -599,7 +599,7 @@ export function AdminTokenBar({ token, onTokenChange, hint, action = null }) {
         Admin token (MONITORING_ADMIN_TOKEN)
         <input
           type="password"
-          autoComplete="off"
+          autoComplete="new-password"
           value={token}
           onChange={(event) => onTokenChange(event.target.value)}
           placeholder="Enter MONITORING_ADMIN_TOKEN"
@@ -996,7 +996,7 @@ export function MonitoringPanel({
             Monitoring admin token
             <input
               type="password"
-              autoComplete="off"
+              autoComplete="new-password"
               value={token}
               onChange={(event) => onTokenChange(event.target.value)}
               placeholder="Enter MONITORING_ADMIN_TOKEN"
