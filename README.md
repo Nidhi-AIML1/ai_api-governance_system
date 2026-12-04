@@ -152,7 +152,6 @@ configured, Refresh records an empty cycle and does not fabricate results or sen
 ## Main endpoints
 
 | Area | Endpoints |
-
 |---|---|
 
 | Services and logs | `POST/GET /services`, `POST/GET /logs` |
@@ -188,3 +187,22 @@ governance-engine/
 
 Python, FastAPI, SQLAlchemy, SQLite, NetworkX, scikit-learn (Isolation Forest), pandas, Claude API,
 React, Vite, Recharts, Docker, nginx.
+
+## Architecture & Presentation Demo
+
+```text
+Demo Microservices (8001–8003) ──(POST /logs + X-Trace-ID)──▶ FastAPI Backend (8000) ──▶ SQLite (governance.db)
+                                                                      │
+          ┌────────────────────┬──────────────────────┬───────────────┴──────┬───────────────────┐
+          ▼                    ▼                      ▼                      ▼                   ▼
+     Monitoring           Analytics &             ML Detection           AI Advisor         API Governance
+   (15s /health)       Dependency Graph        (Isolation Forest)     (Claude / Rules)     (15m Auto-Scan)
+          └────────────────────┴──────────────────────┴──────────────────────┴───────────────────┘
+                                                      │
+                                                      ▼
+                                        React Dashboard (5173)
+```
+
+- **Local Demo Admin Token** (set by `start.bat`): `local-demo-admin-token`
+- **Reset Demo Baseline**: `cd backend && .\venv\Scripts\python.exe seed_presentation.py`
+- **CI Pipeline**: `.github/workflows/ci.yml` runs all backend tests and builds the frontend on every push to `main`.
