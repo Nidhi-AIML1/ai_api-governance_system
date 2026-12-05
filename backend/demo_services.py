@@ -31,7 +31,10 @@ INVENTORY_PORT = int(os.environ.get("INVENTORY_SERVICE_PORT", "8003"))
 
 PAYMENT_BASE_URL = os.environ.get("PAYMENT_SERVICE_URL", f"http://127.0.0.1:{PAYMENT_PORT}")
 INVENTORY_BASE_URL = os.environ.get("INVENTORY_SERVICE_URL", f"http://127.0.0.1:{INVENTORY_PORT}")
-GOVERNANCE_URL = os.environ.get("GOVERNANCE_ENGINE_URL", "http://127.0.0.1:8000").rstrip("/")
+_default_engine_port = os.environ.get("PORT", "8000").strip() or "8000"
+GOVERNANCE_URL = os.environ.get(
+    "GOVERNANCE_ENGINE_URL", f"http://127.0.0.1:{_default_engine_port}"
+).rstrip("/")
 
 _service_id_cache: dict[str, int] = {}
 
@@ -399,6 +402,17 @@ async def _auto_order_traffic() -> None:
     """Send one real POST /order call every 10s so demo telemetry keeps flowing."""
     await asyncio.sleep(2.5)
     async with httpx.AsyncClient(timeout=6.0) as client:
+        for _ in range(30):
+            try:
+                ready = await client.get(f"{GOVERNANCE_URL}/services")
+                if ready.status_code == 200:
+                    break
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                pass
+            await asyncio.sleep(1.0)
+
         while True:
             try:
                 resp = await client.post(

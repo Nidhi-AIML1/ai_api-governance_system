@@ -1,4 +1,5 @@
-// Backend se baat karne ke helpers. Browser "/api/..." likhta hai, Vite use backend ko bhej deta hai.
+// Backend URL: defaults to "/api" (Vite dev proxy / Docker nginx), or VITE_API_BASE_URL on Render Static Site.
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/+$/, "");
 
 export async function api(path, options = {}) {
   const headers = {
@@ -7,7 +8,7 @@ export async function api(path, options = {}) {
     Expires: "0",
     ...options.headers,
   };
-  const res = await fetch("/api" + path, {
+  const res = await fetch(API_BASE_URL + path, {
     cache: "no-store",
     ...options,
     headers,

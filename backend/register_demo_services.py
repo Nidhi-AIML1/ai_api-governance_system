@@ -61,6 +61,65 @@ DEMO_SERVICES = [
 ]
 
 
+def ensure_demo_services_registered(db) -> dict[str, int]:
+    """Idempotently register demo services and monitored endpoints directly via DB session."""
+    import models
+
+    created_services = 0
+    created_endpoints = 0
+
+    for svc_def in DEMO_SERVICES:
+        svc = (
+            db.query(models.Service)
+            .filter(models.Service.name == svc_def["name"])
+            .first()
+        )
+        if svc is None:
+            svc = models.Service(
+                name=svc_def["name"],
+                owner=svc_def.get("owner"),
+                description=svc_def.get("description"),
+            )
+            db.add(svc)
+            db.flush()
+            created_services += 1
+
+        base_url = svc_def["base_url"].rstrip("/")
+        for ep in svc_def.get("endpoints", []):
+            path = ep["health_check_path"]
+            if not path.startswith("/"):
+                path = "/" + path
+            url = f"{base_url}{path}"
+            existing_ep = (
+                db.query(models.MonitoredEndpoint)
+                .filter(
+                    models.MonitoredEndpoint.service_id == svc.id,
+                    models.MonitoredEndpoint.name == ep["name"],
+                )
+                .first()
+            )
+            if existing_ep is None:
+                db.add(
+                    models.MonitoredEndpoint(
+                        service_id=svc.id,
+                        name=ep["name"],
+                        url=url,
+                        method=ep.get("method", "GET"),
+                        timeout_seconds=float(ep.get("timeout_seconds", 3.0)),
+                        enabled=1,
+                    )
+                )
+                created_endpoints += 1
+
+    if created_services or created_endpoints:
+        db.commit()
+
+    return {
+        "created_services": created_services,
+        "created_endpoints": created_endpoints,
+    }
+
+
 def main() -> int:
     if not ADMIN_TOKEN:
         print("ERROR: MONITORING_ADMIN_TOKEN environment variable is required.", file=sys.stderr)

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { api, fmtDate, isRealService, pickInterval } from "./api.js";
+import { api, API_BASE_URL, fmtDate, isRealService, pickInterval } from "./api.js";
 import {
   AiPage,
   AnomaliesByService,
@@ -408,11 +408,7 @@ export default function App() {
     setDemoStatus("");
     setDemoError("");
     try {
-      const res = await fetch(`http://127.0.0.1:8002/${action}`, { method: "POST" });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const data = await res.json();
+      const data = await api(`/demo/payment/${action}`, { method: "POST" });
       setDemoStatus(
         action === "fail"
           ? `payment-service set to FAILED (${data.reason || "simulated outage"}).`
@@ -421,7 +417,7 @@ export default function App() {
       await refreshAll();
     } catch (error) {
       setDemoError(
-        `Could not call payment-service /${action} (${error.message}). Ensure demo_services.py is running on port 8002.`
+        `Could not call payment-service /${action} (${error.message}). Ensure demo_services is running.`
       );
     } finally {
       setDemoBusy("");
@@ -828,7 +824,7 @@ export default function App() {
 
         {backendError && (
           <div className="notice error">
-            Cannot reach the backend ({backendError}). Is the server running? Open http://127.0.0.1:8000/docs to check.
+            Cannot reach the backend ({backendError}). Is the server running? Check {API_BASE_URL.startsWith("http") ? `${API_BASE_URL}/docs` : "http://127.0.0.1:8000/docs"}.
           </div>
         )}
         {analysisStatus?.ml?.status === "not_trained" && page === "ai" && (

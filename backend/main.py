@@ -11,7 +11,9 @@ from contextlib import asynccontextmanager
 from threading import Lock
 from typing import List, Optional
 
+import httpx
 from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 from sqlalchemy import inspect, text
@@ -102,6 +104,33 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="AI-Powered API & Microservice Governance Engine",
     lifespan=lifespan,
+)
+
+
+def _cors_allowed_origins() -> List[str]:
+    raw = os.environ.get("CORS_ALLOWED_ORIGINS", "").strip()
+    if raw:
+        origins = [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+        if origins:
+            return origins
+    frontend_url = os.environ.get("FRONTEND_URL", "").strip().rstrip("/")
+    defaults = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+    ]
+    if frontend_url and frontend_url not in defaults:
+        defaults.insert(0, frontend_url)
+    return defaults
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_allowed_origins(),
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 INGEST_TOKEN_ENV = "API_LOG_INGEST_TOKEN"
@@ -215,6 +244,8 @@ def _is_ignored_request(path: str, method: str) -> bool:
         "/", "/docs", "/openapi.json", "/redoc", "/favicon.ico",
         "/health", "/logs", "/demo/traffic",
     }:
+        return True
+    if path.startswith("/demo/"):
         return True
     if path == "/services" and method == "GET":
         return True
@@ -462,6 +493,31 @@ def create_demo_traffic(
         return generate_demo_traffic(db, count=count, service_name=service_name)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.post("/demo/payment/{action}")
+async def toggle_demo_payment(action: str):
+    """Proxy Demo Controls (/fail and /recover) to payment-service inside the host/container."""
+    if action not in {"fail", "recover"}:
+        raise HTTPException(status_code=404, detail="Action must be 'fail' or 'recover'")
+    payment_port = os.environ.get("PAYMENT_SERVICE_PORT", "8002").strip() or "8002"
+    payment_base_url = os.environ.get(
+        "PAYMENT_SERVICE_URL", f"http://127.0.0.1:{payment_port}"
+    ).rstrip("/")
+    try:
+        async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
+            resp = await client.post(f"{payment_base_url}/{action}")
+        if resp.status_code >= 400:
+            raise HTTPException(
+                status_code=502,
+                detail=f"payment-service /{action} returned HTTP {resp.status_code}",
+            )
+        return resp.json()
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Could not reach payment-service /{action}: {exc}",
+        ) from exc
 
 import ai_routes
 app.include_router(ai_routes.router)

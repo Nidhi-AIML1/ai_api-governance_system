@@ -1,8 +1,16 @@
 venv
 __pycache__
 *.pyc
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 models_store
 tests
+.pytest_cache
 .env
 result.txt
+*_results.txt
+hist_test_*.txt
 .git
+scratch
