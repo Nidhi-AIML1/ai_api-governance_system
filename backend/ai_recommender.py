@@ -61,9 +61,9 @@ def get_ai_status() -> Dict[str, Any]:
         "api_key_found": has_key,
         "model": get_setting("AI_MODEL", DEFAULT_MODEL) if has_key else None,
         "note": (
-            "Claude API se recommendations aayengi (fail hone par rule-based fallback)."
+            "Recommendations are generated via the Claude API (with rule-based fallback on failure)."
             if has_key
-            else "API key nahi mili, isliye rule-based recommendations use ho rahi hain."
+            else "No API key configured; using built-in rule-based recommendations."
         ),
     }
 

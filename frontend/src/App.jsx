@@ -39,15 +39,15 @@ const RANGES = [
 const PAGE_INFO = {
   overview: {
     title: "Overview",
-    sub: "3 services, har 15 sec mein check — live status, incidents aur traffic",
+    sub: "Live endpoint checks every 15s — service status, incidents, and API traffic",
   },
   monitoring: {
     title: "Monitoring",
-    sub: "Endpoint probes, uptime %, latency trends aur slow routes",
+    sub: "Endpoint probes, uptime %, latency trends, and slow routes",
   },
   graph: {
     title: "Dependencies",
-    sub: "Trace-backed service calls aur failure impact path",
+    sub: "Trace-backed service calls and failure impact paths",
   },
   governance: {
     title: "API Governance",
@@ -55,7 +55,7 @@ const PAGE_INFO = {
   },
   ai: {
     title: "Anomalies and AI",
-    sub: "5-minute Isolation Forest windows aur fix recommendations",
+    sub: "5-minute Isolation Forest windows and AI fix recommendations",
   },
 };
 
@@ -244,7 +244,13 @@ export default function App() {
         setMonitoring(latestMonitoring);
         setMonitoringIncidents(Array.isArray(nextIncidents) ? nextIncidents : []);
         setMonitoringUptime(Array.isArray(nextUptime) ? nextUptime : []);
-        setMonitoringRunState(getMonitoringCycleState(latestMonitoring));
+        const nextCycleState = getMonitoringCycleState(latestMonitoring);
+        setMonitoringRunState(nextCycleState);
+        if (nextCycleState === "completed") {
+          setMonitoringRunError((prev) =>
+            prev.startsWith("Enter MONITORING_ADMIN_TOKEN") ? "" : prev
+          );
+        }
         setServices(registeredServices);
         setHealth(nextHealth);
         setGraph(nextGraph);
@@ -336,8 +342,9 @@ export default function App() {
   }, [monitoringRunState, monitoring?.cycle_id]);
 
   function updateMonitorAdminToken(value) {
-    setMonitorAdminToken(value);
-    if (value) window.sessionStorage.setItem("monitoringAdminToken", value);
+    const cleaned = String(value || "").trim();
+    setMonitorAdminToken(cleaned);
+    if (cleaned) window.sessionStorage.setItem("monitoringAdminToken", cleaned);
     else window.sessionStorage.removeItem("monitoringAdminToken");
   }
 
@@ -409,12 +416,21 @@ export default function App() {
     setDemoError("");
     try {
       const data = await api(`/demo/payment/${action}`, { method: "POST" });
-      setDemoStatus(
-        action === "fail"
-          ? `payment-service set to FAILED (${data.reason || "simulated outage"}).`
-          : "payment-service set to HEALTHY (recovered)."
-      );
-      await refreshAll();
+      if (monitorAdminToken) {
+        setDemoStatus(
+          action === "fail"
+            ? `payment-service set to FAILED (${data.reason || "simulated outage"}).`
+            : "payment-service set to HEALTHY (recovered)."
+        );
+        await refreshAll();
+      } else {
+        setDemoStatus(
+          action === "fail"
+            ? `payment-service set to FAILED (${data.reason || "simulated outage"}). Auto-monitor updates status within 15s.`
+            : "payment-service set to HEALTHY (recovered). Auto-monitor updates status within 15s."
+        );
+        setRefreshKey((key) => key + 1);
+      }
     } catch (error) {
       setDemoError(
         `Could not call payment-service /${action} (${error.message}). Ensure demo_services is running.`

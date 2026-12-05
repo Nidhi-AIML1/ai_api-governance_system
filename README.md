@@ -6,9 +6,9 @@ endpoints, and risky access patterns. This project watches a set of microservice
 really happens with what is documented, finds unusual behaviour with machine learning, explains problems with AI, and
 shows everything on a dashboard. A scan also runs by itself on a timer.
 
-```
+
  API logs --> Monitoring --> Dependency map --> ML anomaly detection --> AI advice --> API governance --> Dashboard
-```
+
 
 ## What it does
 
@@ -61,7 +61,7 @@ These numbers come from simulated data, so real traffic will give different numb
 
 Double-click `start_all.bat` to start only the backend (`8000`) and frontend (`5173`) without the 3 demo microservices. Keep both windows open while using the app.
 
-### Option 2: Docker
+### Option 3: Docker
 
 Install Docker Desktop, then double-click `run_docker.bat` (or run `docker compose up --build -d`).
 
@@ -72,26 +72,32 @@ Install Docker Desktop, then double-click `run_docker.bat` (or run `docker compo
 The database lives in a Docker volume. On the first start it is copied from `backend/governance.db`.
 Run `docker compose down -v` to go back to that original copy.
 
-### Option 3: manual
+### Option 4: Manual
 
-```
+
 cd backend
 python -m venv venv
 venv\Scripts\activate            (Mac/Linux: source venv/bin/activate)
 pip install -r requirements.txt
 uvicorn main:app --reload
-```
+
 
 In a second terminal:
 
-```
+
 cd frontend
 npm install
 npm run dev
-```
+
 
 ## First-time data
 
+0. **One-command presentation baseline (recommended for demos):**
+   ```
+   cd backend
+   .\venv\Scripts\python.exe seed_presentation.py
+   ```
+   This resets and populates `backend/governance.db` with 6 microservices, realistic `ingested` trace-backed traffic, 4 injected anomaly windows, a trained Isolation Forest model in `backend/models_store/`, initial AI recommendations, a governance scan, and `/health` monitored endpoints for the 3 live demo services.
 1. Register one or more services with `POST /services`. Running `python traffic_generator.py` (in `backend`) adds 20 clearly labelled simulated requests across the registered services. To create the legacy fixed sample dataset explicitly, run `python traffic_generator.py --seed-sample`; `--reset` retains its existing reset-and-seed behavior. Generated events are stored in the existing `api_logs` table and are not executed against service endpoints.
 2. In http://127.0.0.1:8000/docs run `POST /ml/train`, then `POST /ml/detect`.
 3. Open the dashboard, go to API Governance and press "Set up demo data". This creates the API catalog, the documented
@@ -147,6 +153,7 @@ configured, Refresh records an empty cycle and does not fabricate results or sen
 
 | Area | Endpoints |
 |---|---|
+
 | Services and logs | `POST/GET /services`, `POST/GET /logs` |
 | Real monitoring | `POST /services/{id}/monitored-endpoints`, `PUT /monitoring/endpoints/{id}`, `POST /monitoring/run`, `GET /monitoring/latest`, `GET /monitoring/endpoints/{id}/history` |
 | Live dashboard and safe demo traffic | `POST /dashboard/refresh`, `POST /demo/traffic?count=20` |
@@ -180,3 +187,22 @@ governance-engine/
 
 Python, FastAPI, SQLAlchemy, SQLite, NetworkX, scikit-learn (Isolation Forest), pandas, Claude API,
 React, Vite, Recharts, Docker, nginx.
+
+## Architecture & Presentation Demo
+
+```text
+Demo Microservices (8001–8003) ──(POST /logs + X-Trace-ID)──▶ FastAPI Backend (8000) ──▶ SQLite (governance.db)
+                                                                      │
+          ┌────────────────────┬──────────────────────┬───────────────┴──────┬───────────────────┐
+          ▼                    ▼                      ▼                      ▼                   ▼
+     Monitoring           Analytics &             ML Detection           AI Advisor         API Governance
+   (15s /health)       Dependency Graph        (Isolation Forest)     (Claude / Rules)     (15m Auto-Scan)
+          └────────────────────┴──────────────────────┴──────────────────────┴───────────────────┘
+                                                      │
+                                                      ▼
+                                        React Dashboard (5173)
+```
+
+- **Local Demo Admin Token** (set by `start.bat`): `local-demo-admin-token`
+- **Reset Demo Baseline**: `cd backend && .\venv\Scripts\python.exe seed_presentation.py`
+- **CI Pipeline**: `.github/workflows/ci.yml` runs all backend tests and builds the frontend on every push to `main`.

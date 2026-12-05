@@ -5,6 +5,17 @@ import react from "@vitejs/plugin-react";
 // Isse CORS ki dikkat nahi aati aur backend mein kuch badalna nahi padta.
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "react-vendor": ["react", "react-dom"],
+          "charts-vendor": ["recharts"],
+          "icons-vendor": ["lucide-react"],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

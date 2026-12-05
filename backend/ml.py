@@ -204,7 +204,7 @@ def train_and_save_model(
         features_df = build_features_from_db(db)
         if len(features_df) < 10:
             raise ValueError(
-                f"Too few feature windows ({len(features_df)}/10 windows, thoda aur traffic chahiye)"
+                f"Too few feature windows ({len(features_df)}/10 windows; more traffic is required)"
             )
 
         eligible_records = _count_eligible_records(db)

@@ -296,7 +296,7 @@ export function OverviewStatusBanner({
             return (
               <div className="overview-banner-failure-row" key={row.endpoint_id ?? `${row.service_id}-${row.endpoint}`}>
                 <b>
-                  {svcName} fail hai ({statusText}) · <code>{row.method} {row.endpoint}</code> · {Math.round(row.response_time_ms)} ms
+                  {svcName} is failing ({statusText}) · <code>{row.method} {row.endpoint}</code> · {Math.round(row.response_time_ms)} ms
                 </b>
                 <span>
                   {callers.length > 0
@@ -599,7 +599,7 @@ export function AdminTokenBar({ token, onTokenChange, hint, action = null }) {
         Admin token (MONITORING_ADMIN_TOKEN)
         <input
           type="password"
-          autoComplete="off"
+          autoComplete="new-password"
           value={token}
           onChange={(event) => onTokenChange(event.target.value)}
           placeholder="Enter MONITORING_ADMIN_TOKEN"
@@ -996,7 +996,7 @@ export function MonitoringPanel({
             Monitoring admin token
             <input
               type="password"
-              autoComplete="off"
+              autoComplete="new-password"
               value={token}
               onChange={(event) => onTokenChange(event.target.value)}
               placeholder="Enter MONITORING_ADMIN_TOKEN"

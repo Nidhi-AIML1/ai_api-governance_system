@@ -35,10 +35,7 @@ WARNING_P95_MAX_MS       = 1000   # 1000ms p95 se kam         → Warning  (else
 # Pure-Python percentile (no NumPy needed)
 # ---------------------------------------------------------------------------
 def _percentile(sorted_values: list[float], pct: float) -> float:
-    """
-    Sorted list se pct-th percentile nikalo (0-100).
-    Linear interpolation use hoti hai.
-    """
+    """Compute the pct-th percentile (0-100) using linear interpolation."""
     if not sorted_values:
         return 0.0
     k = (len(sorted_values) - 1) * pct / 100
@@ -47,10 +44,12 @@ def _percentile(sorted_values: list[float], pct: float) -> float:
 
 
 def _safe_avg(values: list[float]) -> float:
+    """Return the arithmetic mean of values, or 0.0 when empty."""
     return sum(values) / len(values) if values else 0.0
 
 
 def _since(hours: int) -> datetime:
+    """Return a UTC datetime `hours` before the current time."""
     return datetime.now(timezone.utc) - timedelta(hours=hours)
 
 
@@ -98,10 +97,7 @@ def get_summary(
 # ---------------------------------------------------------------------------
 @router.get("/data-range")
 def get_data_range(db: Session = Depends(get_db)) -> dict[str, Any]:
-    """
-    Database ke logs kis time period ke hain (pehla aur aakhri log).
-    hours_span = abhi se pehle log tak kitne ghante. Dashboard ka "All data" option ise use karta hai.
-    """
+    """Return the earliest/latest log timestamps and total hour span for 'All data' queries."""
     first, last = (
         db.query(func.min(ApiLog.timestamp), func.max(ApiLog.timestamp))
         .filter(ApiLog.source.in_(["runtime", "ingested"]))
@@ -162,6 +158,7 @@ def get_service_stats(
 
 
 def _empty_stats(service_id: int, hours: int) -> dict:
+    """Return a zeroed service statistics payload when no logs exist in the window."""
     return {
         "service_id": service_id, "hours": hours,
         "total_requests": 0, "avg_response_time_ms": 0.0,
@@ -175,11 +172,7 @@ def _empty_stats(service_id: int, hours: int) -> dict:
 # ---------------------------------------------------------------------------
 @router.get("/health")
 def get_health(hours: int = 24, db: Session = Depends(get_db)) -> list[dict[str, Any]]:
-    """
-    Har service ka health status: Healthy / Warning / Critical.
-    Pichhle `hours` ghante ka data use hota hai (default 24).
-    Thresholds → file ke top par clearly defined constants.
-    """
+    """Classify each service as Healthy, Warning, or Critical over the last `hours` hours."""
     services = db.query(Service).all()
     since    = _since(hours)
     result   = []
@@ -308,10 +301,7 @@ def get_timeseries(
     interval_minutes: int = 60,
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    """
-    Time-bucketed stats: requests, avg response time, error rate.
-    interval_minutes granularity mein data milega.
-    """
+    """Return time-bucketed request counts, average response time, and error rates."""
     _require_service(service_id, db)
 
     since = _since(hours)
@@ -363,5 +353,6 @@ def get_timeseries(
 # Helper
 # ---------------------------------------------------------------------------
 def _require_service(service_id: int, db: Session) -> None:
+    """Raise HTTP 404 if the requested service ID does not exist."""
     if not db.get(Service, service_id):
         raise HTTPException(status_code=404, detail=f"Service {service_id} nahi mila")

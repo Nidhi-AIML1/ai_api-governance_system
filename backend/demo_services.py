@@ -23,6 +23,8 @@ from pydantic import BaseModel
 DEMO_ALLOWED_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
+    "http://localhost:8080",
+    "http://127.0.0.1:8080",
 ]
 
 ORDER_PORT = int(os.environ.get("ORDER_SERVICE_PORT", "8001"))
@@ -70,7 +72,7 @@ async def _emit_telemetry(
         print(f"[TELEMETRY SKIP] API_LOG_INGEST_TOKEN missing for {service_name} {endpoint}", flush=True)
         return
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
+        async with httpx.AsyncClient(timeout=2.0, trust_env=False) as client:
             service_id = await _resolve_service_id(client, service_name)
             if service_id is None:
                 print(f"[TELEMETRY WARN] Service not registered: {service_name}", flush=True)
@@ -318,7 +320,7 @@ async def create_order(
         "X-Caller-Service": "order-service",
     }
 
-    async with httpx.AsyncClient(timeout=5.0) as client:
+    async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
         inv_resp = await client.post(
             f"{INVENTORY_BASE_URL}/reserve",
             json={"item_id": req.item_id, "quantity": req.quantity},
@@ -401,7 +403,7 @@ DEMO_TRAFFIC_INTERVAL_SECONDS = max(
 async def _auto_order_traffic() -> None:
     """Send one real POST /order call every 10s so demo telemetry keeps flowing."""
     await asyncio.sleep(2.5)
-    async with httpx.AsyncClient(timeout=6.0) as client:
+    async with httpx.AsyncClient(timeout=6.0, trust_env=False) as client:
         for _ in range(30):
             try:
                 ready = await client.get(f"{GOVERNANCE_URL}/services")

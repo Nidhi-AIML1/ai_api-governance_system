@@ -27,7 +27,7 @@ if errorlevel 1 (
 echo Waiting for the frontend to respond...
 set "FRONTEND_READY=0"
 for /L %%i in (1,1,45) do (
-    curl.exe --silent --fail http://127.0.0.1:5173/ >nul 2>&1
+    curl.exe --noproxy "*" --silent --fail http://127.0.0.1:5173/ >nul 2>&1
     if !errorlevel! equ 0 (
         set "FRONTEND_READY=1"
         goto :frontend_check_done
